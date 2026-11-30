@@ -500,6 +500,13 @@ end
         @test_throws ArgumentError PhyllotaxisPrior(; angles = (Golden_angle, 2π - Golden_angle)) # the same spirals
         @test PhyllotaxisPrior{4}() isa PhyllotaxisPrior{4, 1}
         @test_throws ArgumentError PhyllotaxisPrior{3}()
+        # the positional constructor runs the same checks (inner constructor)
+        g4 = (ntuple(_ -> 0.0, 4), ntuple(_ -> 1.0, 4), 1.5, 0.5, 4, 0.25)
+        @test PhyllotaxisPrior{4, 2}(g4..., (95, 999), (5, 1), (Golden_angle, Lucas_angle, π), 1, 49) isa PhyllotaxisPrior{4, 2}
+        @test_throws ArgumentError PhyllotaxisPrior{4, 1}(g4..., (95,), (5,), (1.0, 1.0), 1, 49) # the same spirals
+        @test_throws ArgumentError PhyllotaxisPrior{4, 1}(g4..., (95,), (5,), (1.0, 2.0, 3.0), 1, 49) # M + 1 angles
+        @test_throws ArgumentError PhyllotaxisPrior{4, 1}(g4..., (-1,), (5,), (1.0, 2.0), 1, 49) # Beta parameters
+        @test_throws ArgumentError PhyllotaxisPrior(; σΔ = (1.0, 1.0, 1.0))
         # stick-breaking probabilities and their derivatives
         lp = AL._angle_logprobs((0.9, 0.99))
         @test collect(exp.(lp)) ≈ [0.9, 0.1 * 0.99, 0.1 * 0.01] && AL._angle_logprobs(()) == (0.0,)
@@ -509,6 +516,9 @@ end
         @test noble_angle(1, 0, 2, 1) ≈ Golden_angle && noble_angle(1, 0, 3, 1) ≈ Lucas_angle
         @test 0 < noble_angle(1, 1, 3, 2) ≤ π # 2π (1 + τ⁻¹) / (3 + 2τ⁻¹) folded
         @test_throws ArgumentError noble_angle(1, 0, 2, 2)
+        # any signs: the angle is still in (0, π)
+        @test noble_angle(-1, 0, 2, 1) ≈ noble_angle(1, 0, -2, -1) ≈ Golden_angle
+        @test all(0 < noble_angle(a, b, c, d) < π for (a, b, c, d) in ((-1, 0, 3, 1), (1, -1, 2, -1), (-2, -1, -1, 0)))
         # likelihood, gradient and Hessian with one and with three canonical angles
         for (pr, M) in ((PhyllotaxisPrior(; aα = (), bα = (), angles = Golden_angle), 0), (p3, 2))
             for outlier in (false, true)
@@ -556,6 +566,13 @@ end
         # the prior predictive and the simulator draw the angles of the list
         @test all(s -> s.canonical_angle in p3.angles, sample_prior(m3; Nsample = 20, rng = Xoshiro(3)))
         @test_throws ArgumentError simulate_stems(LAW; plants = 2, angles = p3.angles) # α: two probabilities needed
+        # any number of angles; α a number, a tuple or a vector; no α with one angle
+        a4 = (Golden_angle, Lucas_angle, π, noble_angle(1, 0, 4, 1))
+        s4 = simulate_stems(LAW; plants = 400, organs = 5, α = [0.25, 1 / 3, 0.5], angles = a4, rng = Xoshiro(5))
+        @test all(count(==(Float64(a)), s4.ψ) > 60 for a in a4)
+        @test all(==(Golden_angle), simulate_stems([-1.0, -3.0]; plants = 5, organs = 5, angles = (Golden_angle,)).ψ)
+        @test_throws ArgumentError simulate_stems([-1.0, -3.0]; plants = 2, α = 1.5)
+        @test_throws ArgumentError simulate_stems([-1.0, -3.0]; plants = 2, α = (0.5, 0.5))
     end
 
     @testset "Angle model: recovery of the outlier rate and of the spiral of each stem" begin
@@ -650,6 +667,10 @@ end
             @test sb.stems[1].logZ ≈ brute_breaks(fs, 1, kd) atol = 1.0e-9
             @test sb.stems[2].logZ[1] ≈ stem_loglik(fs)[2] # no break: the stem's likelihood
             @test all(x -> sum(x.p_breaks) ≈ 1 && x.p_cut[1] == 0 && all(0 .≤ x.p_cut .≤ 1 + 1.0e-12), sb.stems)
+            @test isconcretetype(typeof(sb)) && isconcretetype(eltype(sb.part_values)) # no Any fields
+        end
+        for br in (0.05, Beta(1.0, 99.0)) # the stems: concrete for a fixed and for a Beta break rate
+            @test isconcretetype(eltype(spiral_breaks(fs; break_rate = br).stems))
         end
         @test_throws ArgumentError spiral_breaks(fs; kind = :twist)
         @test_throws ArgumentError spiral_breaks(fs; kind = :offset)

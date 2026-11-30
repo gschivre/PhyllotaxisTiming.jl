@@ -18,11 +18,11 @@ summarised, or the fixed value). Per stem:
 - `p_part`: P(organ i lies in a part of each value), n × the number of values of what breaks (orientation −1/+1, or
   the canonical angles, or both; nothing for `:precision`), with `part_values` naming the columns.
 """
-struct SpiralBreaks
-    kind::Tuple{Vararg{Symbol}}
-    stems::Vector{Any}
-    break_rate::Any
-    part_values::Vector{Any}
+struct SpiralBreaks{K <: Tuple{Vararg{Symbol}}, S <: NamedTuple, R <: NamedTuple, V <: NamedTuple}
+    kind::K
+    stems::Vector{S}
+    break_rate::R
+    part_values::Vector{V}
     min_length::Int
 end
 
@@ -86,7 +86,9 @@ end
 function _part_values(m, kd)
     os = (:orientation in kd ? (-1, 1) : (nothing,))
     js = (:angle in kd ? Tuple(eachindex(m.grid.angles)) : (nothing,))
-    return Any[(o = o, angle = (j === nothing ? nothing : m.grid.angles[j])) for j in js for o in os if !(o === nothing && j === nothing)]
+    # (typed: no values, for `:phase` or `:precision` alone, is still a concrete empty vector)
+    V = NamedTuple{(:o, :angle), Tuple{(:orientation in kd ? Int : Nothing), (:angle in kd ? Float64 : Nothing)}}
+    return V[(o = o, angle = (j === nothing ? nothing : m.grid.angles[j])) for j in js for o in os if !(o === nothing && j === nothing)]
 end
 
 # log Σ_j π^j (1 − π)^(n − 1 − j) Z(j)

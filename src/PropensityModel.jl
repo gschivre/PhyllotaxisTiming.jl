@@ -40,7 +40,9 @@ Prior of the propensity model; its band k is the length N of the gap tuples (k =
 - `π_o ~ Beta(aπ, bπ)`: the outlier probability (the default Beta(1, 49) has mean 2 %, median 1.4 %), unused with
   `outlier = false`.
 
-Numbers are converted to `Float64`; a single number for `aα`, `bα` or `angles` is a 1-tuple.
+Numbers are converted to `Float64`; a single number for `aα`, `bα` or `angles` is a 1-tuple. Every constructor,
+positional `PhyllotaxisPrior{N, M}(μΔ, σΔ, mκ, sκ, νκ, τκ, aα, bα, angles, aπ, bπ)` included, checks the lengths, the
+signs of the scales and Beta parameters, and that no two angles give the same spirals.
 `PhyllotaxisPrior{N}(; ...)` also checks the band. The twist prior is given to the model separately (`TorsionPrior`, keyword `torsion`).
 """
 struct PhyllotaxisPrior{N, M}
@@ -64,6 +66,27 @@ struct PhyllotaxisPrior{N, M}
     # Beta prior on the outlier probability π_o (unused with `outlier = false`): mean 2 %
     aπ::Float64
     bπ::Float64
+
+    # every prior is built here: the checks hold for the positional form as well as the keyword one
+    function PhyllotaxisPrior{N, M}(μΔ, σΔ, mκ, sκ, νκ, τκ, aα, bα, angles, aπ, bπ) where {N, M}
+        μΔ, σΔ, aα, bα, ψ = _ftuple(μΔ), _ftuple(σΔ), _ftuple(aα), _ftuple(bα), _ftuple(angles)
+        (length(μΔ) == N && length(σΔ) == N) ||
+            throw(ArgumentError("μΔ and σΔ: one entry per cost η_1..η_$(N) (got $(length(μΔ)) and $(length(σΔ)))"))
+        (length(aα) == M && length(bα) == M) ||
+            throw(ArgumentError("aα and bα: one Beta per stick-breaking probability, $(M) of each (got $(length(aα)) and $(length(bα)))"))
+        length(ψ) == M + 1 ||
+            throw(ArgumentError("angles: M + 1 canonical angles for M = $(M) Betas in aα, bα (got $(length(ψ)) angles)"))
+        all(>(0), σΔ) || throw(ArgumentError("σΔ: the gap scales must be positive"))
+        (sκ > 0 && νκ > 0 && τκ > 0) || throw(ArgumentError("sκ, νκ, τκ must be positive"))
+        (all(>(0), aα) && all(>(0), bα)) || throw(ArgumentError("aα, bα: the Beta parameters must be positive"))
+        (aπ > 0 && bπ > 0) || throw(ArgumentError("aπ, bπ: the Beta parameters must be positive"))
+        for i in eachindex(ψ), j in 1:(i - 1)
+            # ψ and 2π − ψ give the same sites with the opposite orientation: the model could not tell them apart
+            (_samesite(ψ[i], ψ[j]) || _samesite(ψ[i], -ψ[j])) &&
+                throw(ArgumentError("angles $(j) and $(i) give the same spirals (equal, or opposite, modulo 2π)"))
+        end
+        return new{N, M}(μΔ, σΔ, mκ, sκ, νκ, τκ, aα, bα, ψ, aπ, bπ)
+    end
 end
 
 _ftuple(x::Real) = (Float64(x),)
@@ -73,18 +96,8 @@ function PhyllotaxisPrior(;
         μΔ = _DEFAULT_GAPS[1], σΔ = _DEFAULT_GAPS[2], mκ::Real = 1.5, sκ::Real = 0.5, νκ::Real = 4.0, τκ::Real = 0.25,
         aα = (95.0,), bα = (5.0,), angles = (Golden_angle, Lucas_angle), aπ::Real = 1.0, bπ::Real = 49.0
     )
-    μΔ, σΔ, aα, bα, ψ = _ftuple(μΔ), _ftuple(σΔ), _ftuple(aα), _ftuple(bα), _ftuple(angles)
-    length(μΔ) == length(σΔ) || throw(ArgumentError("μΔ and σΔ: one entry per cost η_1..η_k"))
-    length(aα) == length(bα) || throw(ArgumentError("aα and bα: one Beta per stick-breaking probability, as many of each"))
-    length(ψ) == length(aα) + 1 ||
-        throw(ArgumentError("angles: M + 1 canonical angles for M = $(length(aα)) Betas in aα, bα (got $(length(ψ)) angles)"))
-    all(>(0), aα) && all(>(0), bα) || throw(ArgumentError("aα, bα: the Beta parameters must be positive"))
-    for i in eachindex(ψ), j in 1:(i - 1)
-        # ψ and 2π − ψ give the same sites with the opposite orientation: the model could not tell them apart
-        (_samesite(ψ[i], ψ[j]) || _samesite(ψ[i], -ψ[j])) &&
-            throw(ArgumentError("angles $(j) and $(i) give the same spirals (equal, or opposite, modulo 2π)"))
-    end
-    return PhyllotaxisPrior{length(μΔ), length(aα)}(μΔ, σΔ, mκ, sκ, νκ, τκ, aα, bα, ψ, aπ, bπ)
+    μΔ, aα = _ftuple(μΔ), _ftuple(aα)
+    return PhyllotaxisPrior{length(μΔ), length(aα)}(μΔ, σΔ, mκ, sκ, νκ, τκ, aα, bα, angles, aπ, bπ)
 end
 function PhyllotaxisPrior{N}(; kw...) where {N}
     p = PhyllotaxisPrior(; kw...)

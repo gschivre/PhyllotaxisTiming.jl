@@ -14,18 +14,30 @@ the same angle and twist options, and `simulate_stems(fit)` (stems like the data
 """
 function simulate_stems end
 
-# the canonical angle of a stem, from the stick-breaking probabilities α (a number for M = 1)
-_draw_angle(rng::AbstractRNG, α::Real, angles) = _draw_angle(rng, (α,), angles)
+# the canonical angle of a stem, from the stick-breaking probabilities α (a tuple, one fewer than the angles)
 function _draw_angle(rng::AbstractRNG, α::Tuple, angles)
     for j in eachindex(α)
         rand(rng) < α[j] && return Float64(angles[j])
     end
     return Float64(angles[end])
 end
-_check_angles(α, angles) = (
-    length(angles) == (α isa Real ? 1 : length(α)) + 1 ||
-        throw(ArgumentError("angles: one more canonical angle than stick-breaking probabilities α"))
-)
+
+# the stick-breaking probabilities α of the simulators as a tuple, one fewer than the angles: a number, a tuple or a
+# vector; `nothing` (the default) for no α with one angle, golden with probability 0.95 with two
+function _simulation_alpha(α, angles)
+    M = length(angles) - 1
+    M ≥ 0 || throw(ArgumentError("angles: at least one canonical angle"))
+    a = if α === nothing
+        M ≤ 1 || throw(ArgumentError("angles: $(M + 1) canonical angles need their $(M) stick-breaking probabilities α"))
+        M == 1 ? (0.95,) : ()
+    else
+        _ftuple(α)
+    end
+    length(a) == M ||
+        throw(ArgumentError("α: $(M) stick-breaking probabilities for $(M + 1) canonical angles (got $(length(a)))"))
+    all(x -> 0 ≤ x ≤ 1, a) || throw(ArgumentError("α: probabilities in [0, 1]"))
+    return a
+end
 
 # the angles of one stem of order σ (twist coordinate x): κ ~ LogNormal(logμκ, σκ), the canonical angle from α and
 # `angles`, uniform ϕ and orientation, twist ω ~ N(torsion_mean, torsion_sd²) degrees per unit of x, and each angle
@@ -47,14 +59,14 @@ function _simulate_angles(
 end
 
 """
-    simulate_stems(η; plants = 100, organs = 50, x = nothing, logμκ = 1.5, σκ = 0.0, α = 0.95,
+    simulate_stems(η; plants = 100, organs = 50, x = nothing, logμκ = 1.5, σκ = 0.0, α = nothing,
         angles = (Golden_angle, Lucas_angle), outlier = 0.0, torsion_mean = 0.0, torsion_sd = 0.0, rng)
 
 Simulate from the propensity model: the order of each stem is an exact draw from the banded permanent with
 log-propensities η (`η_1..η_k`, symmetric, or the full 2k + 1 vector, recognised by its middle entry `η_0 = 0`),
 `κ_s ~ LogNormal(logμκ, σκ)` per stem, the canonical angle ψ of each stem one of `angles`, drawn with the stick-breaking
-probabilities α as in `PhyllotaxisPrior` (by default golden with probability α, else Lucas; α a number or a tuple, one
-fewer than the angles), and the angles are `y_p ~ vM(ϕ + o (σ[p] − 1) ψ + ω_s x_p, κ_s)`, replaced with probability
+probabilities α as in `PhyllotaxisPrior` (α a number, a tuple or a vector, one fewer than the angles; by default, golden
+with probability 0.95 else Lucas, and no α with a single angle), and the angles are `y_p ~ vM(ϕ + o (σ[p] − 1) ψ + ω_s x_p, κ_s)`, replaced with probability
 `outlier` by a uniform angle.
 `organs`: one count, or one per stem; `x`: the twist coordinate of each stem (default: the positions 0, 1, …, or
 `torsion_coordinate(internodes)` for the stem length in mm); twist `ω_s ~ Normal(torsion_mean, torsion_sd)` degrees per
@@ -65,10 +77,10 @@ uniform; ψ, o, ϕ: the spiral of each stem, its canonical angle, orientation an
 """
 function simulate_stems(
         η::AbstractVector{<:Real}; plants::Int = 100, organs = 50, x = nothing, logμκ::Real = 1.5, σκ::Real = 0.0,
-        α = 0.95, angles = (Golden_angle, Lucas_angle), outlier::Real = 0.0, torsion_mean::Real = 0.0, torsion_sd::Real = 0.0,
+        α = nothing, angles = (Golden_angle, Lucas_angle), outlier::Real = 0.0, torsion_mean::Real = 0.0, torsion_sd::Real = 0.0,
         rng::AbstractRNG = Random.default_rng()
     )
-    _check_angles(α, angles)
+    α = _simulation_alpha(α, angles)
     # a cost η_d (d ≠ 0) is negative, never 0: an η_1..η_k of odd length is not taken for the full vector
     ηf = (isodd(length(η)) && iszero(η[(end + 1) ÷ 2]) ? collect(Float64, η) : vcat(reverse(η), 0.0, η))
     k = length(ηf) ÷ 2
@@ -89,22 +101,22 @@ function simulate_stems(
 end
 
 """
-    simulate_stems(f::DelayLaw; plants = 100, organs = 50, x = nothing, logμκ = 1.5, σκ = 0, α = 0.95,
+    simulate_stems(f::DelayLaw; plants = 100, organs = 50, x = nothing, logμκ = 1.5, σκ = 0, α = nothing,
         angles = (Golden_angle, Lucas_angle), outlier = 0, torsion_mean = 0, torsion_sd = 0, rng)
 
 Stems whose orders come from independent commitment delays: the order of each stem is σ = sortperm(i + eᵢ) with eᵢ ~ f, and
 the angles `y_p ~ vM(ϕ + o (σ[p] − 1) ψ + ω_s x_p, κ_s)` as in the propensity model's simulator
-(`κ_s ~ LogNormal(logμκ, σκ)`, ψ one of `angles` drawn with the stick-breaking probabilities α, uniform ϕ and
+(`κ_s ~ LogNormal(logμκ, σκ)`, ψ one of `angles` drawn with the stick-breaking probabilities α (as for `simulate_stems(η; ...)`), uniform ϕ and
 orientation, uniform outlier angles with probability `outlier`). `organs` is one count or one per stem; `x` the twist coordinate of each stem (e.g. mm of stem below each organ; default: the positions
 0, 1, …), and the twist `ω_s ~ N(torsion_mean, torsion_sd²)` is in degrees per unit of x. Returns (; angles, orders,
 delays, torsion, κ, outliers, ψ, o, ϕ).
 """
 function simulate_stems(
-        f::DelayLaw; plants::Int = 100, organs = 50, x = nothing, logμκ::Real = 1.5, σκ::Real = 0.0, α = 0.95,
+        f::DelayLaw; plants::Int = 100, organs = 50, x = nothing, logμκ::Real = 1.5, σκ::Real = 0.0, α = nothing,
         angles = (Golden_angle, Lucas_angle), outlier::Real = 0.0, torsion_mean::Real = 0.0, torsion_sd::Real = 0.0,
         rng::AbstractRNG = Random.default_rng()
     )
-    _check_angles(α, angles)
+    α = _simulation_alpha(α, angles)
     ns = organs isa Integer ? fill(organs, plants) : collect(organs)
     xs = x === nothing ? [torsion_coordinate(n) for n in ns] : x
     (length(ns) == plants && length(xs) == plants && all(length.(xs) .== ns)) ||
