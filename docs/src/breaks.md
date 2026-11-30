@@ -63,7 +63,7 @@ For each stem:
 | `p_breaks` | the posterior probability of 0, 1, 2, … breaks |
 | `logBF` | the log Bayes factor of at least one break against none |
 | `p_cut` | the posterior probability of a break just before each organ |
-| `p_part` | for each organ, the posterior probability of each value of its part (orientation or angle) |
+| `p_part` | for each organ, the posterior probability of each value of its part (orientation or angle; the columns are named by the result's `part_values`) |
 | `logZ` | the log-likelihood summed over every placement of ``j`` breaks, for each ``j`` |
 
 The result also holds the posterior of the break rate, one rate for all the stems (`break_rate`: its mean, median and
@@ -87,7 +87,7 @@ stem), and each new part has its own phase. The orders are drawn along the whole
 reversal: the simulation also tests the restart of the order law. Each group is fitted as usual, then scanned:
 
 ```julia
-using PhyllotaxisFold
+using PhyllotaxisTiming
 
 r_wt = fit_map(PhyllotaxisModelAD(angles_wt; torsion = TorsionPrior(), torsion_x = x_wt))
 r_mutant = fit_map(PhyllotaxisModelAD(angles_mutant; torsion = TorsionPrior(), torsion_x = x_mutant))

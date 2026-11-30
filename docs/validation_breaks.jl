@@ -11,7 +11,7 @@
 # Run in the docs environment with threads (results cached in breaks.jls):
 #   include("docs/validation_breaks.jl"); VB = run_breaks_validation(); breaks_table(VB)
 
-using PhyllotaxisFold, Random, Statistics, Serialization
+using PhyllotaxisTiming, Random, Statistics, Serialization
 
 const VB_FILE = joinpath(@__DIR__, "breaks.jls")
 const VB_NSTEMS, VB_NORGANS = 40, 45

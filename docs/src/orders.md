@@ -172,7 +172,7 @@ multimodal). The package gives two decodings of the fitted model.
   state of non-negligible weight, and the twist rate optimised as well. It returns one order per stem, with its twist,
   spiral and precision, for figures and for organ-by-organ inspection.
 
-**Code.** `PhyllotaxisFold.Permanents` (not exported): `PermutationGraph(k)` (built once), `PermanentWorkspace`,
+**Code.** `PhyllotaxisTiming.Permanents` (not exported): `PermutationGraph(k)` (built once), `PermanentWorkspace`,
 `forward!`, `backward!` (marginals), `sample_permutation!`, `map_permutation` (Viterbi), `logprob_permutation`; `order_posterior`, `decode_orders`,
 `spiral_posterior`. The tests check the permanent, the marginals and the sampling frequencies against brute-force
 enumeration.

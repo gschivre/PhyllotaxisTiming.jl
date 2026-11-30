@@ -1,5 +1,5 @@
 """
-    PhyllotaxisFold
+    PhyllotaxisTiming
 
 Statistical models of the order of organs along a plant stem, from the absolute azimuths of the organs: the propensity
 model (free log-propensity of each displacement) decodes the orders, and a law of commitment delays (each site commits
@@ -22,10 +22,10 @@ order:
 
 The exported names are the interface for an analysis. The building blocks (the banded permanents, the numerical tools,
 the internals of the likelihood) are not exported; those listed in the manual's API page are declared `public` (Julia ≥
-1.11) and reached by their qualified names, e.g. `PhyllotaxisFold.Permanents.forward!`, `PhyllotaxisFold.logbesseli`.
+1.11) and reached by their qualified names, e.g. `PhyllotaxisTiming.Permanents.forward!`, `PhyllotaxisTiming.logbesseli`.
 The method is described in the manual (`docs/src`).
 """
-module PhyllotaxisFold
+module PhyllotaxisTiming
 
 using Random, Statistics, LinearAlgebra, Printf
 using Distributions, LogExpFunctions, StatsBase, FastGaussQuadrature, ForwardDiff, Optim
@@ -83,4 +83,4 @@ export flowering_rate, flowering_cumulative, fit_flowering, plastochron_by_rank,
     )
 end
 
-end # module PhyllotaxisFold
+end # module PhyllotaxisTiming

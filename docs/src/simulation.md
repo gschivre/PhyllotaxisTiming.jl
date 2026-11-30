@@ -16,7 +16,7 @@ Each stem has five ingredients, each set by a few keywords of `simulate_stems`:
 | ingredient | what is drawn | keywords | in the example below |
 |---|---|---|---|
 | the order | which site each organ belongs to | the costs η (first argument) | ``\eta = (-1.2, -2.5, -3.1, -4.0)`` |
-| the spiral | its angle, orientation and offset | `α` | golden in 96 % of the stems |
+| the spiral | its angle, orientation and offset | `α`, `angles` | golden in 96 % of the stems |
 | the precision | the scatter of the angles around their sites | `logμκ`, `σκ` | ``\kappa \approx 6.4``, a circular sd of 23° |
 | the twist | a rotation growing along the stem | `x`, `torsion_mean`, `torsion_sd` | 1.0 ± 0.5 °/mm |
 | outliers | aberrant angles, uniform on the circle | `outlier` | one angle in 200 |
@@ -28,6 +28,8 @@ independent commitment delays (`simulate_stems(f::DelayLaw; ...)`, [§5](timing.
 
 **The spiral.** Site ``j`` sits at ``\phi + o\,(j - 1)\,\psi``: ``\psi`` is the golden angle (137.5°) with
 probability `α`, else the Lucas angle (99.5°), the orientation ``o = \pm 1`` and the offset ``\phi`` are uniform.
+Other canonical angles are given by `angles`, with `α` holding one stick-breaking probability per angle but the last,
+as in the prior ([Canonical angles](canonical_angles.md)); a single angle needs no `α`.
 Another list of canonical angles is given by `angles`, with `α` a tuple of stick-breaking probabilities
 ([Canonical angles](canonical_angles.md)).
 
@@ -55,7 +57,7 @@ that does not belong to the spiral.
 the parameters of the table above (typical of wild-type *Arabidopsis thaliana* stems measured from the base):
 
 ```@example simulation
-using PhyllotaxisFold, Random
+using PhyllotaxisTiming, Random
 rng = Xoshiro(2026)
 
 organs = rand(rng, 30:60, 70)                           # organs per stem
@@ -149,7 +151,7 @@ between says that they agree for this statistic, not that the model is right. Ot
 of divergence angles (figure 2) against its spread over the replicates, the runs of displaced organs, or the spread of
 any of them between stems.
 
-**Code.** `simulate_stems(η; plants, organs, x, logμκ, σκ, α, outlier, torsion_mean, torsion_sd, rng)`,
+**Code.** `simulate_stems(η; plants, organs, x, logμκ, σκ, α, angles, outlier, torsion_mean, torsion_sd, rng)`,
 `simulate_stems(f::DelayLaw; ...)` (the same keywords), `simulate_stems(fit; laplace, rng)`, `divergence_angles(y; o)`,
 `torsion_coordinate`, `sample_prior(model)` (stems from the prior). The figures are made by
 `docs/make_simulation_figures.jl`.

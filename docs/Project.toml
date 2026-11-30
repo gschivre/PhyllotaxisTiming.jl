@@ -4,11 +4,11 @@ Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 DocumenterCitations = "daee34ce-89f3-4625-b898-19384cb65244"
 LogExpFunctions = "2ab3a3ac-af41-5b50-aa03-7779005ae688"
-PhyllotaxisFold = "d2830e13-74ad-46ce-b38c-a9ef4f62f74f"
+PhyllotaxisTiming = "d2830e13-74ad-46ce-b38c-a9ef4f62f74f"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
 Serialization = "9e88b42a-f829-5b0c-bbe9-9e923198166b"
 SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 Statistics = "10745b16-79ce-11e8-11f9-7d13ad32a3b2"
 
 [sources]
-PhyllotaxisFold = {path = ".."}
+PhyllotaxisTiming = {path = ".."}

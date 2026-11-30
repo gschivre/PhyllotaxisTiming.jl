@@ -3,7 +3,7 @@
 # docs/src/figures/w*.png. Run in the docs environment, with threads:
 #   julia -t auto --project=docs docs/make_workflow.jl
 
-using PhyllotaxisFold, Random, Statistics, Serialization
+using PhyllotaxisTiming, Random, Statistics, Serialization
 using Distributions: Poisson
 using CairoMakie
 

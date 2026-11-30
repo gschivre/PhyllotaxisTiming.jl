@@ -7,7 +7,7 @@
 # Run in the docs environment with threads (results cached in site_walk.jls):
 #   include("docs/validation_site_walk.jl"); SW = run_site_walk(); site_walk_table(SW)
 
-using PhyllotaxisFold, Random, Statistics, Serialization
+using PhyllotaxisTiming, Random, Statistics, Serialization
 
 const SW_FILE = joinpath(@__DIR__, "site_walk.jls")
 const SW_NSTEMS, SW_NORGANS = 60, 45

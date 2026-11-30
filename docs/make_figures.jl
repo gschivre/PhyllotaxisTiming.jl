@@ -4,14 +4,14 @@
 #   julia --project=docs -e 'using Pkg; Pkg.instantiate(); include("docs/make_figures.jl")'
 # or, in a REPL with that environment active: include("docs/make_figures.jl")
 
-using PhyllotaxisFold, Random, Statistics, Distributions, LogExpFunctions, Serialization
+using PhyllotaxisTiming, Random, Statistics, Distributions, LogExpFunctions, Serialization
 using SpecialFunctions: loggamma
-using PhyllotaxisFold.Permanents: PermutationGraph, PermanentWorkspace, toeplitz_weights!, forward!, backward!
+using PhyllotaxisTiming.Permanents: PermutationGraph, PermanentWorkspace, toeplitz_weights!, forward!, backward!
 using CairoMakie
 
 const FIG = joinpath(@__DIR__, "src", "figures")
 mkpath(FIG)
-const PF = PhyllotaxisFold
+const PF = PhyllotaxisTiming
 
 const C_USED, C_FREE, C_BAND, C_PATH = :gray25, :white, (:steelblue, 0.15), :darkorange
 const C_LATE, C_EARLY = :firebrick, :royalblue

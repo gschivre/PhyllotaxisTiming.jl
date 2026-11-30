@@ -35,7 +35,7 @@ Each group is fitted on its own. The twist of each stem is integrated out, with 
 (in °/mm):
 
 ```julia
-using PhyllotaxisFold
+using PhyllotaxisTiming
 
 prior = TorsionPrior(mt = 0.0, st = 2.0, νt = 4.0, τt = 1.0)
 m = PhyllotaxisModelAD(angles_wt; torsion = prior, torsion_x = x_wt)

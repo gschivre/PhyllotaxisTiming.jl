@@ -2,7 +2,7 @@
 # Run from the docs environment (CairoMakie):
 #   julia --project=docs -e 'using Pkg; Pkg.instantiate(); include("docs/make_simulation_figures.jl")'
 
-using PhyllotaxisFold, Random, Statistics
+using PhyllotaxisTiming, Random, Statistics
 using CairoMakie
 
 const FIG = joinpath(@__DIR__, "src", "figures")

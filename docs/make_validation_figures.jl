@@ -15,7 +15,7 @@
 # run_validation(; refit_timing = true) refits only the delay laws from the cached order samples):
 #   julia -t auto --project=docs docs/make_validation_figures.jl
 
-using PhyllotaxisFold, Random, Statistics, Serialization, LinearAlgebra
+using PhyllotaxisTiming, Random, Statistics, Serialization, LinearAlgebra
 using CairoMakie
 
 const VFIG = joinpath(@__DIR__, "src", "figures")

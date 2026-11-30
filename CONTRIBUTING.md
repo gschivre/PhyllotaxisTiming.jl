@@ -1,11 +1,11 @@
-# Contributing to PhyllotaxisFold.jl
+# Contributing to PhyllotaxisTiming.jl
 
 Issues and pull requests are welcome. For anything beyond a small fix, please open an issue first to discuss it.
 
 ## Tests
 
 ```julia
-] test PhyllotaxisFold
+] test PhyllotaxisTiming
 ```
 
 The suite checks the numerical core against independent references (brute-force enumeration, ForwardDiff or finite

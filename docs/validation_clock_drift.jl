@@ -6,7 +6,7 @@
 # Run in the docs environment with threads (results cached in clock_drift.jls):
 #   include("docs/validation_clock_drift.jl"); CD = run_clock_drift(); clock_row(CD[(0.4, 1)])
 
-using PhyllotaxisFold, Random, Statistics, Serialization
+using PhyllotaxisTiming, Random, Statistics, Serialization
 
 const CD_FILE = joinpath(@__DIR__, "clock_drift.jls")
 

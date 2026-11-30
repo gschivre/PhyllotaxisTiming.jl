@@ -104,7 +104,7 @@ two odds are 0.0913 and 0.0941, **3.1 % higher**.
 
 !!! details "Reproducing the numbers"
     ```julia
-    using PhyllotaxisFold
+    using PhyllotaxisTiming
     P(σ, f) = exp(loglik_order_exact(σ, f))                                # exact probability of an order under f (§5.4)
     odds(f) = (P([2, 1, 3, 4], f) / P([1, 2, 3, 4], f), P([2, 1, 4, 3], f) / P([1, 2, 4, 3], f))
     gauss = GaussianExpTails(0.42)                                         # Gaussian delays, sd 0.42 plastochron

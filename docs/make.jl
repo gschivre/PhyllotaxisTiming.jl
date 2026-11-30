@@ -1,12 +1,12 @@
 # Build the manual:
-#   julia --project=docs -e 'using Pkg; Pkg.instantiate()'   (once; PhyllotaxisFold is a [sources] path dependency)
+#   julia --project=docs -e 'using Pkg; Pkg.instantiate()'   (once; PhyllotaxisTiming is a [sources] path dependency)
 #   julia --project=docs docs/make.jl
 # The pages are in docs/src; the figures in docs/src/figures are made by docs/make_figures.jl (illustrations) and
 # docs/make_validation_figures.jl (§6, simulated stems), those of the worked analysis by docs/make_workflow.jl.
 
-using Documenter, DocumenterCitations, PhyllotaxisFold
+using Documenter, DocumenterCitations, PhyllotaxisTiming
 
-DocMeta.setdocmeta!(PhyllotaxisFold, :DocTestSetup, :(using PhyllotaxisFold); recursive = true)
+DocMeta.setdocmeta!(PhyllotaxisTiming, :DocTestSetup, :(using PhyllotaxisTiming); recursive = true)
 
 # the references: docs/src/refs.bib, cited in the pages as [key](@cite) and listed on the notation page, in the
 # author–year style of DocumenterCitations with the authors written "Last F." and separated by commas (the package's
@@ -43,8 +43,8 @@ DC.bib_sorting(::Val{:authoryear_comma}) = :nyt
 bib = CitationBibliography(joinpath(@__DIR__, "src", "refs.bib"); style = :authoryear_comma)
 
 makedocs(;
-    sitename = "PhyllotaxisFold.jl",
-    modules = [PhyllotaxisFold],
+    sitename = "PhyllotaxisTiming.jl",
+    modules = [PhyllotaxisTiming],
     authors = "Geoffrey Schivre",
     format = Documenter.HTML(;
         prettyurls = get(ENV, "CI", "false") == "true", mathengine = Documenter.MathJax3(),
@@ -78,4 +78,4 @@ makedocs(;
 )
 
 # on GitHub Actions, publish to the gh-pages branch (dev from main, stable from version tags); locally, nothing
-deploydocs(; repo = "github.com/gschivre/PhyllotaxisFold.jl.git", devbranch = "main")
+deploydocs(; repo = "github.com/gschivre/PhyllotaxisTiming.jl.git", devbranch = "main")

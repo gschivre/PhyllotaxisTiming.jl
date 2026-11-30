@@ -5,13 +5,13 @@ permanents, the numerical tools, the internals of the likelihood) are not export
 their qualified names (declared `public` on Julia ≥ 1.11).
 
 ```@docs
-PhyllotaxisFold
+PhyllotaxisTiming
 ```
 
 ## Propensity model
 
 ```@autodocs
-Modules = [PhyllotaxisFold]
+Modules = [PhyllotaxisTiming]
 Pages = ["PropensityModel.jl", "PropensityPriors.jl", "Fitting.jl"]
 Private = false
 ```
@@ -19,7 +19,7 @@ Private = false
 ## Simulation
 
 ```@autodocs
-Modules = [PhyllotaxisFold]
+Modules = [PhyllotaxisTiming]
 Pages = ["Simulation.jl"]
 Private = false
 ```
@@ -27,7 +27,7 @@ Private = false
 ## Angle likelihood, decoding and order posterior
 
 ```@autodocs
-Modules = [PhyllotaxisFold]
+Modules = [PhyllotaxisTiming]
 Pages = ["AngleLikelihood.jl", "Decoding.jl"]
 Private = false
 ```
@@ -35,7 +35,7 @@ Private = false
 ## Breaks of the spiral
 
 ```@autodocs
-Modules = [PhyllotaxisFold]
+Modules = [PhyllotaxisTiming]
 Pages = ["Breaks.jl"]
 Private = false
 ```
@@ -43,7 +43,7 @@ Private = false
 ## Stem twist
 
 ```@autodocs
-Modules = [PhyllotaxisFold]
+Modules = [PhyllotaxisTiming]
 Pages = ["Torsion.jl"]
 Private = false
 ```
@@ -51,7 +51,7 @@ Private = false
 ## Commitment timing
 
 ```@autodocs
-Modules = [PhyllotaxisFold]
+Modules = [PhyllotaxisTiming]
 Pages = ["CommitmentTiming.jl"]
 Private = false
 ```
@@ -59,7 +59,7 @@ Private = false
 ## Plastochron
 
 ```@autodocs
-Modules = [PhyllotaxisFold]
+Modules = [PhyllotaxisTiming]
 Pages = ["Plastochron.jl"]
 Private = false
 ```
@@ -67,7 +67,7 @@ Private = false
 ## Numerical tools
 
 ```@autodocs
-Modules = [PhyllotaxisFold]
+Modules = [PhyllotaxisTiming]
 Pages = ["Common.jl"]
 Private = false
 ```
@@ -77,31 +77,31 @@ Private = false
 The banded permanents:
 
 ```@docs
-PhyllotaxisFold.Permanents
-PhyllotaxisFold.Permanents.PermutationGraph
-PhyllotaxisFold.Permanents.PermanentWorkspace
-PhyllotaxisFold.Permanents.toeplitz_weights!
-PhyllotaxisFold.Permanents.prefix_logperms!
-PhyllotaxisFold.Permanents.forward!
-PhyllotaxisFold.Permanents.forward_linear!
-PhyllotaxisFold.Permanents.backward!
-PhyllotaxisFold.Permanents.sample_permutation!
-PhyllotaxisFold.Permanents.map_permutation
-PhyllotaxisFold.Permanents.logprob_permutation
-PhyllotaxisFold.Permanents.cycle_lengths
+PhyllotaxisTiming.Permanents
+PhyllotaxisTiming.Permanents.PermutationGraph
+PhyllotaxisTiming.Permanents.PermanentWorkspace
+PhyllotaxisTiming.Permanents.toeplitz_weights!
+PhyllotaxisTiming.Permanents.prefix_logperms!
+PhyllotaxisTiming.Permanents.forward!
+PhyllotaxisTiming.Permanents.forward_linear!
+PhyllotaxisTiming.Permanents.backward!
+PhyllotaxisTiming.Permanents.sample_permutation!
+PhyllotaxisTiming.Permanents.map_permutation
+PhyllotaxisTiming.Permanents.logprob_permutation
+PhyllotaxisTiming.Permanents.cycle_lengths
 ```
 
 The likelihood of one stem, the derivatives behind `fit_map`, and the twist quadrature:
 
 ```@docs
-PhyllotaxisFold.stem_loglik!
-PhyllotaxisFold.angle_vgh
-PhyllotaxisFold.twist_vgh
-PhyllotaxisFold.stem_nodes
-PhyllotaxisFold.scan_rate
-PhyllotaxisFold.golden_section_max
-PhyllotaxisFold.newton_map
-PhyllotaxisFold.logbesseli
-PhyllotaxisFold.besseliratio
-PhyllotaxisFold.marginal_quantiles
+PhyllotaxisTiming.stem_loglik!
+PhyllotaxisTiming.angle_vgh
+PhyllotaxisTiming.twist_vgh
+PhyllotaxisTiming.stem_nodes
+PhyllotaxisTiming.scan_rate
+PhyllotaxisTiming.golden_section_max
+PhyllotaxisTiming.newton_map
+PhyllotaxisTiming.logbesseli
+PhyllotaxisTiming.besseliratio
+PhyllotaxisTiming.marginal_quantiles
 ```

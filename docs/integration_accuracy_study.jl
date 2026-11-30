@@ -28,7 +28,7 @@
 #   phi_table(res), kappa_table(res), twist_table(res)
 
 include(joinpath(@__DIR__, "make_figures.jl")) # example_data (guarded: makes no figure when included)
-using PhyllotaxisFold: gausshermite
+using PhyllotaxisTiming: gausshermite
 
 const IA_FILE = joinpath(@__DIR__, "integration_accuracy_study.jls")
 const IA_LOG = joinpath(@__DIR__, "integration_accuracy_study.log")

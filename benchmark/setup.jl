@@ -1,8 +1,8 @@
 # Shared fixtures of the performance scripts. Run from this environment:
 #   julia --project=benchmark -t auto benchmark/setup.jl     (or include it in a REPL)
 # The environment holds the tools (BenchmarkTools, JET, AllocCheck, DispatchDoctor, Profile), not the package's deps.
-using PhyllotaxisFold, BenchmarkTools, Random, ForwardDiff, LogDensityProblems
-const PF = PhyllotaxisFold
+using PhyllotaxisTiming, BenchmarkTools, Random, ForwardDiff, LogDensityProblems
+const PF = PhyllotaxisTiming
 const AL = PF # (the internals, by their qualified names)
 const PE = PF.Permanents
 

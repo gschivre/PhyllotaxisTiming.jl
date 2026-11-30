@@ -182,9 +182,9 @@ The factor is the same for every site only if the plastochron is; a plastochron 
 ## Definition
 
 ```@example fold
-using PhyllotaxisFold, Random
+using PhyllotaxisTiming, Random
 using Distributions: InverseGaussian
-import PhyllotaxisFold: delay_logpdf, free_parameters, with_free_parameters, reported_parameters, nshared_parameters
+import PhyllotaxisTiming: delay_logpdf, free_parameters, with_free_parameters, reported_parameters, nshared_parameters
 
 struct FoldDelay{T <: Real} <: DelayLaw
     s::T   # sd of the delay (plastochrons)

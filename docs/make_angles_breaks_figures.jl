@@ -2,7 +2,7 @@
 # Simulated data only. Run in the docs environment with threads, after docs/validation_breaks.jl:
 #   include("docs/make_angles_breaks_figures.jl"); angles_breaks_figures()
 
-using PhyllotaxisFold, Random, Statistics, Serialization, CairoMakie
+using PhyllotaxisTiming, Random, Statistics, Serialization, CairoMakie
 
 include(joinpath(@__DIR__, "validation_breaks.jl"))
 

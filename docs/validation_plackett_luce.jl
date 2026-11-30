@@ -8,10 +8,10 @@
 #   pl_checks(); PL = run_plackett_luce(); pl_summary(PL); fig_v5(PL)
 # Results cached in docs/plackett_luce.jls.
 using LogExpFunctions
-const PF = PhyllotaxisFold
+const PF = PhyllotaxisTiming
 const AL = PF
-using PhyllotaxisFold.Permanents: PermanentWorkspace, PermutationGraph, toeplitz_weights!, forward!
-using PhyllotaxisFold: logbesseli
+using PhyllotaxisTiming.Permanents: PermanentWorkspace, PermutationGraph, toeplitz_weights!, forward!
+using PhyllotaxisTiming: logbesseli
 
 const PL_FILE = joinpath(@__DIR__, "plackett_luce.jls")
 PLRES = isfile(PL_FILE) ? deserialize(PL_FILE) : Dict{Any, Any}()

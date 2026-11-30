@@ -1,4 +1,4 @@
-using PhyllotaxisFold
+using PhyllotaxisTiming
 using Test, Random, Statistics, LinearAlgebra
 using Distributions, ForwardDiff, LogExpFunctions
 using LogDensityProblems: LogDensityProblems
@@ -6,14 +6,14 @@ using Bijectors: Bijectors
 using SpecialFunctions: SpecialFunctions
 using Aqua: Aqua
 using ExplicitImports: check_no_stale_explicit_imports
-import PhyllotaxisFold: delay_logpdf, free_parameters, with_free_parameters, reported_parameters, nshared_parameters, delay_grid
+import PhyllotaxisTiming: delay_logpdf, free_parameters, with_free_parameters, reported_parameters, nshared_parameters, delay_grid
 # internals, by their qualified names (one module; the permanents are the submodule `Permanents`)
-const AL = PhyllotaxisFold
-const TO = PhyllotaxisFold
+const AL = PhyllotaxisTiming
+const TO = PhyllotaxisTiming
 # internals tested directly: the banded permanents and the numerical tools
-using PhyllotaxisFold.Permanents: PermutationGraph, PermanentWorkspace, toeplitz_weights!, forward!, forward_linear!, backward!,
+using PhyllotaxisTiming.Permanents: PermutationGraph, PermanentWorkspace, toeplitz_weights!, forward!, forward_linear!, backward!,
     sample_permutation!, map_permutation, logprob_permutation, cycle_lengths, prefix_logperms!
-using PhyllotaxisFold: logbesseli, besseliratio, marginal_quantiles
+using PhyllotaxisTiming: logbesseli, besseliratio, marginal_quantiles
 
 #################################################################################################################
 # helpers and shared fixtures
@@ -130,11 +130,11 @@ function doc_sandbox(; data...)
     mod = Module(:ManualExample)
     Core.eval(
         mod, quote
-            import PhyllotaxisFold
+            import PhyllotaxisTiming
             using Random, Statistics
-            PhyllotaxisModelAD(args...; kw...) = PhyllotaxisFold.PhyllotaxisModelAD(args...; ngrid_ϕ = 8, ngrid_κ = 4, kw...)
-            fit_map(m; kw...) = PhyllotaxisFold.fit_map(m; recenter = 0, nodes_kw = (; nnodes = 3), kw...)
-            using PhyllotaxisFold
+            PhyllotaxisModelAD(args...; kw...) = PhyllotaxisTiming.PhyllotaxisModelAD(args...; ngrid_ϕ = 8, ngrid_κ = 4, kw...)
+            fit_map(m; kw...) = PhyllotaxisTiming.fit_map(m; recenter = 0, nodes_kw = (; nnodes = 3), kw...)
+            using PhyllotaxisTiming
         end
     )
     for (k, v) in data
@@ -154,18 +154,18 @@ twist_model(; torsion = nothing) = PhyllotaxisModelAD(TWIST.angles, PhyllotaxisP
 
 function brute_breaks(fit, s, kd)
     m = fit.model
-    p = PhyllotaxisFold.stem_params(m, fit.u)
+    p = PhyllotaxisTiming.stem_params(m, fit.u)
     g = m.grid
     y = m.data[s]
     n, k = length(y), m.k
     κs = exp.(p.logμκ .+ p.σκ .* g.κ_nodes)
-    lps = PhyllotaxisFold._angle_logprobs(p.α)
+    lps = PhyllotaxisTiming._angle_logprobs(p.α)
     L = length(g.angles)
     ws = PermanentWorkspace(Float64, k, n; logspace = true)
     πo = something(p.outlier, 0.0)
     function part(a, b, o, j, q, ϕ)
         nn, κ = b - a + 1, κs[q]
-        lI = PhyllotaxisFold.logbesseli(0, κ)
+        lI = PhyllotaxisTiming.logbesseli(0, κ)
         for i in 1:nn, d in -k:k
             1 ≤ i + d ≤ nn || continue
             site = ϕ + o * (a + i + d - 2) * g.angles[j]
@@ -219,7 +219,7 @@ function brute_breaks(fit, s, kd)
     return Z
 end
 
-@testset verbose = true "PhyllotaxisFold" begin
+@testset verbose = true "PhyllotaxisTiming" begin
 
     #############################################################################################################
     # numerical tools and banded permanents
@@ -285,11 +285,11 @@ end
         rng = Xoshiro(3)
         k, n = 4, 30
         η = [-3.0, -2.5, -2.0, -1.0, 0.0, -1.0, -2.0, -2.5, -3.0]
-        y = [mod(-(i - 1) * PhyllotaxisFold.Golden_angle + 0.08randn(rng), 2π) for i in 1:n]
+        y = [mod(-(i - 1) * PhyllotaxisTiming.Golden_angle + 0.08randn(rng), 2π) for i in 1:n]
         yout = copy(y); yout[12] += π # one outlier
         function setw!(ws, y, κ)
             for d in -k:k, i in max(1, 1 - d):min(n, n - d)
-                ws.w[i, d + k + 1] = η[d + k + 1] + κ * (cos(y[i] + (i + d - 1) * PhyllotaxisFold.Golden_angle) - 1)
+                ws.w[i, d + k + 1] = η[d + k + 1] + κ * (cos(y[i] + (i + d - 1) * PhyllotaxisTiming.Golden_angle) - 1)
             end
         end
         function both(y, κ)
@@ -315,7 +315,7 @@ end
         # where the scaled passes fall back to log-space (the log-weights are then rebuilt from the linear ones)
         function linw!(ws, y, κ; π = 0.02)
             for d in -k:k, i in max(1, 1 - d):min(n, n - d)
-                c = cos(y[i] + (i + d - 1) * PhyllotaxisFold.Golden_angle) - 1
+                c = cos(y[i] + (i + d - 1) * PhyllotaxisTiming.Golden_angle) - 1
                 ws.ew[i, d + k + 1] = exp(η[d + k + 1]) * ((1 - π) * exp(κ * c) + π * exp(logbesseli(0, κ) - κ))
             end
         end
@@ -480,7 +480,7 @@ end
             # the stem kernel allocates only its few per-κ-node vectors, the permanent nothing (measured inside a
             # function, after a first call)
             @test allocs(AL._stem_ll!, m, p, 1, 0.5, fws, gθ) < 2_000
-            @test allocs(PhyllotaxisFold.Permanents.forward!, fws.perm, 40) == 0
+            @test allocs(PhyllotaxisTiming.Permanents.forward!, fws.perm, 40) == 0
         end
         # dual numbers through the kernel (the Hessian pass)
         m = PhyllotaxisModelAD(TWIST.angles[1:2]; ngrid_ϕ = 4, ngrid_κ = 3)
@@ -597,11 +597,11 @@ end
         dm = [Vector{Union{Missing, Float64}}(y) for y in sA.angles]
         dm[1][1] = missing
         @test_throws ArgumentError PhyllotaxisModelAD(dm)
-        tx = [PhyllotaxisFold.torsion_coordinate(length(y)) for y in sA.angles]
+        tx = [PhyllotaxisTiming.torsion_coordinate(length(y)) for y in sA.angles]
         tx[3][4] = NaN
         @test_throws ArgumentError PhyllotaxisModelAD(sA.angles; torsion_x = tx)
         nan_start(v, order) = (NaN, (order ≥ 1 ? fill(NaN, 2) : nothing), (order ≥ 2 ? fill(NaN, 2, 2) : nothing))
-        @test_throws ErrorException PhyllotaxisFold.newton_map(nan_start, [0.0, 0.0])
+        @test_throws ErrorException PhyllotaxisTiming.newton_map(nan_start, [0.0, 0.0])
         # the fit object: accessors, uncertainty and diagnostics
         @test coefnames(fA) == ["η_1", "η_2", "η_3", "log μκ", "σκ", "α", "π_o"]
         @test coef(fA) ≈ [fA.θ.η[5:end]; fA.θ.logμκ; fA.θ.σκ; fA.θ.α...; fA.θ.outlier]
@@ -631,7 +631,7 @@ end
         # divergence angles: a perfect spiral of either orientation reads ψ; the simulated sites (ϕ, o, ψ) are where the
         # angles fall without noise, twist or outliers
         @test divergence_angles([0.1 + 2.0 * (i - 1) for i in 1:5]; degrees = false) ≈ fill(2.0, 4)
-        @test divergence_angles([1.0 - (i - 1) * PhyllotaxisFold.Golden_angle for i in 1:6]; o = -1) ≈ fill(rad2deg(PhyllotaxisFold.Golden_angle), 5)
+        @test divergence_angles([1.0 - (i - 1) * PhyllotaxisTiming.Golden_angle for i in 1:6]; o = -1) ≈ fill(rad2deg(PhyllotaxisTiming.Golden_angle), 5)
         sx = simulate_stems([-1.0, -2.0]; plants = 3, organs = [20, 25, 30], logμκ = 12.0, rng = Xoshiro(3))
         @test length.(sx.angles) == [20, 25, 30] && all(y -> all(0 .≤ y .< 2π), sx.angles) # azimuths, as measured
         @test all(maximum(abs, sin.((sx.angles[s] .- (sx.ϕ[s] .+ sx.o[s] .* (sx.orders[s] .- 1) .* sx.ψ[s])) ./ 2)) < 0.05 for s in 1:3)
@@ -639,7 +639,7 @@ end
         sp = simulate_stems(LAW; plants = 30, organs = 30, logμκ = 1.8, α = 0.6, rng = Xoshiro(12))
         m = PhyllotaxisModelAD(sp.angles; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false)
         post = spiral_posterior(m, unconstrained_parameters(m; η = [-0.8, -1.9, -2.4, -3.0], logμκ = 1.8, σκ = 0.1, α = 0.6))
-        @test mean((p.p_angle[2] > 0.5) == (ψ == PhyllotaxisFold.Lucas_angle) for (p, ψ) in zip(post, sp.ψ)) ≥ 0.9
+        @test mean((p.p_angle[2] > 0.5) == (ψ == PhyllotaxisTiming.Lucas_angle) for (p, ψ) in zip(post, sp.ψ)) ≥ 0.9
         @test all(p -> sum(p.p_angle) ≈ 1, post)
         @test mean((p.p_ccw > 0.5) == (o == 1) for (p, o) in zip(post, sp.o)) ≥ 0.9
     end
@@ -973,7 +973,7 @@ end
         # one parameter, none reported; the Gumbel fit is close to the default core (the truth has light tails)
         gu = fit_delay_law(kg, GumbelDelay(0.5))
         @test gu.converged && delay_law_inference(kg, gu).names == (:β, :late, :early, :off, :q1, :q2, :q3, :q4)
-        @test PhyllotaxisFold._names(ExpDelay(1.0)) == (:late, :early, :off, :q1, :q2, :q3, :q4)
+        @test PhyllotaxisTiming._names(ExpDelay(1.0)) == (:late, :early, :off, :q1, :q2, :q3, :q4)
         # joint fits need shared parameters: the Student t shares its scale, the Gumbel law shares nothing
         @test_throws ArgumentError fit_delay_law([kg, kt], GumbelDelay(0.5))
         sj = fit_delay_law([kg, kt], StudentDelay(0.5, 5.0))
@@ -987,7 +987,7 @@ end
         @test mean(e .< -1) ≈ tail_masses(t).early atol = 0.015
         @test length(simulate_stems(t; plants = 2, organs = 10, rng).orders) == 2
         # a density that has not decayed at the edge of the grid is flagged
-        @test_logs (:warn, r"edge of the grid") match_mode = :any PhyllotaxisFold._check_grid(StudentDelay(0.4, 0.3), DELAY_GRID)
+        @test_logs (:warn, r"edge of the grid") match_mode = :any PhyllotaxisTiming._check_grid(StudentDelay(0.4, 0.3), DELAY_GRID)
         # a law's own grid (delay_grid) is the default of every function and of the fallback sampler
         @test delay_grid(t) === DELAY_GRID
         w = WideStudent(0.4, 3.0)
@@ -1053,7 +1053,7 @@ end
         nan_p0, good_p0 = fill(NaN, 5), fit.p
         @test fit_flowering([pl.c for pl in plants]; starts = [nan_p0, good_p0]).nll ≈ fit.nll
         @test_throws ErrorException fit_flowering([pl.c for pl in plants]; starts = [nan_p0])
-        @test_throws ErrorException PhyllotaxisFold._newton(v -> NaN * sum(v), [1.0, 2.0])
+        @test_throws ErrorException PhyllotaxisTiming._newton(v -> NaN * sum(v), [1.0, 2.0])
         τhat = [(post = tau_posterior(fit, pl.c); sum(post.w .* post.τ)) for pl in plants]
         @test cor(τhat, [pl.τ for pl in plants]) > 0.85
         # per-plant plastochron over the first 80 % of each plant's flowers
@@ -1087,7 +1087,7 @@ end
             defined = Set([m.captures[1] for m in eachmatch(r"(?:function|struct)\s+([A-Za-z_][\w!]*)", code)])
             union!(defined, [split(m.captures[1], '.')[end] for m in eachmatch(r"^\s*([A-Za-z_][\w!.]*)(?:\{[^}]*\})?\([^=\n]*\)\s*=[^=]"m, code)])
             called = unique([m.captures[1] for m in eachmatch(r"(?<![\w.:])([A-Za-z_\p{Greek}][\w!]*)\(", code)])
-            unknown = filter(n -> !(n in defined) && !any(M -> isdefined(M, Symbol(n)), (PhyllotaxisFold, Base, Statistics, Random)), called)
+            unknown = filter(n -> !(n in defined) && !any(M -> isdefined(M, Symbol(n)), (PhyllotaxisTiming, Base, Statistics, Random)), called)
             @test isempty(unknown) || (page, unknown) == ()
         end
         # small stems of the running example, with the stem length (mm) below each organ
@@ -1143,8 +1143,8 @@ end
 
     @testset "Code quality: Aqua and explicit imports" begin
         # ambiguities in the package's own methods only (its dependencies have their own)
-        Aqua.test_all(PhyllotaxisFold; ambiguities = (; recursive = false))
-        @test check_no_stale_explicit_imports(PhyllotaxisFold) === nothing
+        Aqua.test_all(PhyllotaxisTiming; ambiguities = (; recursive = false))
+        @test check_no_stale_explicit_imports(PhyllotaxisTiming) === nothing
     end
 
-end # testset PhyllotaxisFold
+end # testset PhyllotaxisTiming

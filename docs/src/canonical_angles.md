@@ -26,7 +26,7 @@ An unexpected angle gets a small prior: a Beta that holds the previous α near 1
 while a stem that clearly follows the angle is still recognised (example below). All the ``\alpha_j`` are fitted.
 
 ```julia
-using PhyllotaxisFold
+using PhyllotaxisTiming
 
 prior = PhyllotaxisPrior(; angles = (Golden_angle, Lucas_angle, π), aα = (95, 999), bα = (5, 1))
 golden_only = PhyllotaxisPrior(; angles = Golden_angle, aα = (), bα = ())
@@ -40,7 +40,7 @@ The cost grows linearly with the number of angles.
 
 The divergences of the phyllotaxis diagram converge to noble numbers, ``(a + b\,\tau^{-1})/(c + d\,\tau^{-1})`` with
 ``\lvert ad - bc \rvert = 1`` and ``\tau`` the golden mean [douady1996phyllotaxis](@cite). `noble_angle(a, b, c, d)`
-returns ``2\pi`` times such a number, folded into ``(0, \pi]`` (``\psi`` and ``2\pi - \psi`` give the same spirals,
+returns ``2\pi`` times such a number, folded into ``(0, \pi)`` (``\psi`` and ``2\pi - \psi`` give the same spirals,
 turning the other way).
 
 | `noble_angle` | divergence |
@@ -61,7 +61,7 @@ prior = PhyllotaxisPrior(; angles = (Golden_angle, Lucas_angle, noble_angle(1, 0
 probability (`α = (0.6, 0.5)`). The draw gave 4 stems at 180°, far more than the prior expects.
 
 ```julia
-using PhyllotaxisFold, Random
+using PhyllotaxisTiming, Random
 
 angles = (Golden_angle, Lucas_angle, π)
 sim = simulate_stems([-1.2, -2.5, -3.1, -4.0]; plants = 40, organs = 40, logμκ = 1.85, α = (0.6, 0.5), angles,

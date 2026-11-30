@@ -1,7 +1,7 @@
-# PhyllotaxisFold.jl
+# PhyllotaxisTiming.jl
 
-[![Manual (dev)](https://img.shields.io/badge/docs-dev-blue.svg)](https://gschivre.github.io/PhyllotaxisFold.jl/dev/)
-[![CI](https://github.com/gschivre/PhyllotaxisFold.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/gschivre/PhyllotaxisFold.jl/actions/workflows/CI.yml)
+[![Manual (dev)](https://img.shields.io/badge/docs-dev-blue.svg)](https://gschivre.github.io/PhyllotaxisTiming.jl/dev/)
+[![CI](https://github.com/gschivre/PhyllotaxisTiming.jl/actions/workflows/CI.yml/badge.svg?branch=main)](https://github.com/gschivre/PhyllotaxisTiming.jl/actions/workflows/CI.yml)
 [![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
 [![code style: runic](https://img.shields.io/badge/code_style-%E1%9A%B1%E1%9A%A2%E1%9A%BE%E1%9B%81%E1%9A%B2-black)](https://github.com/fredrikekre/Runic.jl)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -9,9 +9,9 @@
 *Reading the timing of organ initiation from the angles of the organs on a plant stem.*
 
 In *Arabidopsis*, the flowers of a stem follow a spiral: each one is rotated by about 137.5° (the golden angle) from
-the one below. Often two neighbouring flowers are swapped: the one initiated later sits below the other. These swaps
-record *when* each organ was initiated at the tip of the plant. PhyllotaxisFold reads that record. From the angles
-alone, it:
+the one below. Often two neighbouring flowers are swapped: the one initiated later sits below the other (the
+*permutations* of phyllotaxis). These swaps record *when* each organ was initiated at the tip of the plant.
+PhyllotaxisTiming reads that record. From the angles alone, it:
 
 1. **reconstructs the order** in which the organs were initiated, stem by stem, with its uncertainty. It accounts for
    the noise of the measurement, the unknown spiral of each stem (orientation, golden or Lucas angle) and the twist of
@@ -43,13 +43,13 @@ The package is not registered yet. Install it from its repository:
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/gschivre/PhyllotaxisFold.jl")
+Pkg.add(url = "https://github.com/gschivre/PhyllotaxisTiming.jl")
 ```
 
 ## Quick start
 
 ```julia
-using PhyllotaxisFold, Random
+using PhyllotaxisTiming, Random
 
 # the data: one vector of azimuths per stem (radians, bottom to top), and the stem length (mm) below each organ.
 # here, 60 simulated stems of 45 organs
@@ -87,7 +87,7 @@ delay law: a type and its log density, plus its free parameters to fit it. For i
 Gaussian delays whose precision varies from site to site:
 
 ```julia
-import PhyllotaxisFold: delay_logpdf, free_parameters, with_free_parameters
+import PhyllotaxisTiming: delay_logpdf, free_parameters, with_free_parameters
 
 struct StudentDelay{T <: Real} <: DelayLaw
     s::T
@@ -119,7 +119,7 @@ why, and shows how well each quantity is recovered on simulated stems.
 
 ## Learn more
 
-The [manual](https://gschivre.github.io/PhyllotaxisFold.jl/dev/) explains the method step by step, from the biology to
+The [manual](https://gschivre.github.io/PhyllotaxisTiming.jl/dev/) explains the method step by step, from the biology to
 the equations, with one simulated stem followed throughout. Its sources are in [`docs/src`](docs/src):
 
 - [a worked analysis](docs/src/workflow.md): a simulated wild type and mutant, analysed step by step, with the
@@ -143,7 +143,7 @@ To build the manual locally, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Authorship and AI assistance
 
-PhyllotaxisFold.jl is developed by Geoffrey Schivre. The reconstruction of the orders from the angles (step 1: the
+PhyllotaxisTiming.jl is developed by Geoffrey Schivre. The reconstruction of the orders from the angles (step 1: the
 angle model, the propensity model and the exact sum over orders) is the author's work. It is the starting point of the
 commitment-timing approach of step 2.
 

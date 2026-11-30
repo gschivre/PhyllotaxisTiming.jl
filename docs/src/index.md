@@ -1,4 +1,4 @@
-# PhyllotaxisFold.jl
+# PhyllotaxisTiming.jl
 
 *Reading the timing of organ initiation from the angles of the organs on a plant stem.*
 
@@ -20,7 +20,7 @@ the 40 stems of 35 organs of the **running example**, whose delays have a Gaussi
 ## Quick start
 
 ```julia
-using PhyllotaxisFold
+using PhyllotaxisTiming
 
 # angles: one vector of azimuths per stem (radians, bottom to top); x: the stem length (mm) below each organ
 m = PhyllotaxisModelAD(angles; torsion = TorsionPrior(mt = 0.0, st = 2.0, νt = 4.0, τt = 1.0), torsion_x = x)

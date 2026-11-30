@@ -31,9 +31,9 @@ law, off-time organs are not a separate class: they come from the sites with the
 **Definition.**
 
 ```@example laws
-using PhyllotaxisFold, Random
+using PhyllotaxisTiming, Random
 using Distributions: TDist
-import PhyllotaxisFold: delay_logpdf, free_parameters, with_free_parameters, reported_parameters, nshared_parameters, delay_grid
+import PhyllotaxisTiming: delay_logpdf, free_parameters, with_free_parameters, reported_parameters, nshared_parameters, delay_grid
 
 struct StudentDelay{T <: Real} <: DelayLaw
     s::T   # scale (plastochrons)

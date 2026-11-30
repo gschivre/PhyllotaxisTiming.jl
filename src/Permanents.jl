@@ -28,7 +28,7 @@ using ForwardDiff: ForwardDiff
 # Float64 value of possibly nested dual numbers
 _fullvalue(x) = (x isa ForwardDiff.Dual ? _fullvalue(ForwardDiff.value(x)) : x)
 
-# nothing exported; the interface is public (Julia ≥ 1.11), used as `PhyllotaxisFold.Permanents.forward!` etc.
+# nothing exported; the interface is public (Julia ≥ 1.11), used as `PhyllotaxisTiming.Permanents.forward!` etc.
 @static if VERSION >= v"1.11"
     eval(
         Meta.parse(
