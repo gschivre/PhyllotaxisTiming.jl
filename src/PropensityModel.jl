@@ -18,8 +18,9 @@
 # not) and returns a `PhyllotaxisFit`. The LogDensityProblems interface gives the same log posterior: `logdensity(model, θ)` in the
 # constrained space and `TransformedLogDensityProblem(model)` in u (with its analytic gradient).
 
-# default gap prior: (μΔ, σΔ) of gaps with means (0.5, 1.25, 2, 3.75) and variances (0.1, 0.75, 2, 4)
-const _DEFAULT_GAPS = η_prior((0.5, 1.25, 2.0, 3.75), (0.1, 0.75, 2.0, 4.0))
+# default gap prior: (μΔ, σΔ) of gaps with means (1.2, 1.4, 0.5, 0.5) and variances (0.41, 0.56, 0.16, 0.16), i.e.
+# log-normal sd 0.5, 0.5, 0.7, 0.7; calibrated on 116 wild-type stems fitted with the twist (manual, "The priors")
+const _DEFAULT_GAPS = η_prior((1.2, 1.4, 0.5, 0.5), (0.41, 0.56, 0.16, 0.16))
 
 """
     PhyllotaxisPrior(; μΔ, σΔ, mκ = 1.5, sκ = 0.5, νκ = 4, τκ = 0.25, aα = (95,), bα = (5,),
@@ -27,8 +28,8 @@ const _DEFAULT_GAPS = η_prior((0.5, 1.25, 2.0, 3.75), (0.1, 0.75, 2.0, 4.0))
 
 Prior of the propensity model; its band k is the length N of the gap tuples (k = 4 by default):
 
-- `η_1..η_k`: `LogNormalSoftPlus(μΔ, σΔ)`, gaps with means (0.5, 1.25, 2, 3.75) and variances (0.1, 0.75, 2, 4) by
-  default (`η_prior`);
+- `η_1..η_k`: `LogNormalSoftPlus(μΔ, σΔ)`, gaps with means (1.2, 1.4, 0.5, 0.5) and variances (0.41, 0.56, 0.16, 0.16)
+  by default (`η_prior`), calibrated on wild-type stems;
 - log μκ ~ N(mκ, sκ²) and σκ ~ half-t(νκ, τκ): the log-normal population of the per-stem κ;
 - the canonical angle of each stem, one of the M + 1 `angles` (radians), with probabilities set by M stick-breaking
   probabilities `α_j ~ Beta(aα[j], bα[j])`: α_1 is the probability of the first angle, α_2 that of the second among
@@ -43,7 +44,9 @@ Prior of the propensity model; its band k is the length N of the gap tuples (k =
 Numbers are converted to `Float64`; a single number for `aα`, `bα` or `angles` is a 1-tuple. Every constructor,
 positional `PhyllotaxisPrior{N, M}(μΔ, σΔ, mκ, sκ, νκ, τκ, aα, bα, angles, aπ, bπ)` included, checks the lengths, the
 signs of the scales and Beta parameters, and that no two angles give the same spirals.
-`PhyllotaxisPrior{N}(; ...)` also checks the band. The twist prior is given to the model separately (`TorsionPrior`, keyword `torsion`).
+`PhyllotaxisPrior{N}(; ...)` also checks the band. The twist prior is given to the model separately (`TorsionPrior`,
+keyword `torsion`). What each default means, and how to check a prior by simulating from it (`simulate_stems(prior)`):
+the manual's page on the priors.
 """
 struct PhyllotaxisPrior{N, M}
     # LogNormal prior on the gaps Δ_d = η_{d−1} − η_d (mean m, variance v of each gap)
@@ -144,32 +147,37 @@ struct PhyllotaxisModelAD{T, N, O, P <: Union{Nothing, TorsionPrior}, B, Gr <: N
 end
 
 """
-    PhyllotaxisModelAD(data, prior = PhyllotaxisPrior(); outlier = true, torsion = nothing, torsion_x = nothing,
+    PhyllotaxisModelAD(data, prior = PhyllotaxisPrior(); torsion_x, torsion = default_torsion_prior(torsion_x), outlier = true,
         ngrid_ϕ = 32, ngrid_κ = 16, logspace = false)
 
 The propensity model of the stems `data` (one vector of absolute azimuths per stem, radians, bottom to top); its
 band k is the length of the prior tuples. Every organ needs a finite angle: `NaN`, `Inf` or `missing` is an error.
 
+- `torsion_x`: the length of stem below each organ of each stem, in mm (`torsion_coordinate(internodes)`), along
+  which the twist accumulates. Needed with a twist (the default). Without internode lengths, `torsion_x = :position`
+  measures the twist per organ instead (`x_p = p − 1`), which assumes equal internodes: the rate then also reads the
+  shortening of the internodes up the stem, and the prior is in degrees per organ.
+- `torsion`: the prior of the twist, `ω_s ~ N(m_ω, s_ω²)` in degrees per unit of `torsion_x`, each rate integrated
+  out; by default `default_torsion_prior(torsion_x)`, that is `TorsionPrior()` in °/mm, or the same scaled to
+  degrees per organ with `:position`. `torsion = nothing` fits no twist (not advised: a twist is then read as
+  permutations), and needs no `torsion_x`.
 - `outlier` (on by default): each angle is an outlier (uniform on the circle) with probability `π_o`, fitted (prior
   Beta(aπ, bπ)); `outlier = false` drops `π_o`.
-- `torsion`: a `TorsionPrior` to fit a twist of each stem, `ω_s ~ N(m_ω, s_ω²)` (degrees per unit of the twist
-  coordinate), each rate integrated out; `nothing` (the default): no twist. `torsion_x`: the twist coordinate of each
-  stem (`torsion_coordinate(ℓ)` from its internodes, in mm, or `torsion_coordinate(n)`, per position, the default).
-  The prior is in degrees per unit of that coordinate.
 - `ngrid_ϕ`, `ngrid_κ`: the nuisance grid (offset, precision). Fit coarse grids first, then refine from that solution
   (`fit_map(fine; u0 = coarse_fit.u)`). `logspace`: always run the permanents in log-space (slower; the scaled pass
   falls back to it by itself when needed).
 """
 function PhyllotaxisModelAD(
         data::Vector{Vector{T}}, prior::PhyllotaxisPrior{N} = PhyllotaxisPrior(); ngrid_ϕ::Int = 32, ngrid_κ::Int = 16,
-        logspace::Bool = false, outlier::Bool = true, torsion::Union{Nothing, TorsionPrior} = nothing, torsion_x = nothing
+        logspace::Bool = false, outlier::Bool = true, torsion_x = nothing,
+        torsion::Union{Nothing, TorsionPrior} = default_torsion_prior(torsion_x)
     ) where {T, N}
     _all_finite(x) = all(v -> v isa Real && isfinite(v), x)
     bad = findall(!_all_finite, data)
     isempty(bad) || throw(ArgumentError("data: every angle must be a finite number (no NaN, Inf or missing); see stems $(bad)"))
     n_min, n_max = extrema(length.(data))
     N ≤ n_min || throw(ArgumentError("the band k = $(N) (length of the prior tuples) exceeds the shortest stem ($(n_min) organs)"))
-    tx = (torsion_x === nothing ? [torsion_coordinate(length(y)) for y in data] : [collect(Float64, x) for x in torsion_x])
+    tx = _torsion_coordinates(data, torsion, torsion_x)
     (length(tx) == length(data) && all(length.(tx) .== length.(data))) ||
         throw(ArgumentError("torsion_x: one coordinate per organ of each stem"))
     all(_all_finite, tx) || throw(ArgumentError("torsion_x: every coordinate must be a finite number"))
@@ -183,6 +191,25 @@ function PhyllotaxisModelAD(
         data, N, ngrid_ϕ, ngrid_κ, grid, logspace, n_max, prior, outlier, torsion, tx, binv, PermutationGraph(N),
         WorkspacePool{Float64}(), Dict{DataType, Any}(), ReentrantLock(), Ref{Union{Nothing, TorsionNodes}}(nothing)
     )
+end
+
+# the twist coordinate of each stem: the given lengths, or the positions (`:position`, or no twist at all)
+function _torsion_coordinates(data, torsion, torsion_x)
+    position() = [torsion_coordinate(length(y)) for y in data]
+    torsion_x === :position && return position()
+    if torsion_x === nothing
+        torsion === nothing && return position() # no twist: the coordinate is not used by the fit
+        throw(
+            ArgumentError(
+                "torsion_x: the twist of the stems is fitted by default, along the length of stem below each organ " *
+                    "(torsion_x = [torsion_coordinate(internodes) for each stem], in mm). Without internode lengths, " *
+                    "pass torsion_x = :position (a twist per organ, which assumes equal internodes), or torsion = nothing " *
+                    "to fit no twist (not advised: a twist is then read as permutations)"
+            )
+        )
+    end
+    torsion_x isa Symbol && throw(ArgumentError("torsion_x: lengths for each stem, or :position (got :$(torsion_x))"))
+    return [collect(Float64, x) for x in torsion_x]
 end
 
 function Base.show(io::IO, m::PhyllotaxisModelAD)

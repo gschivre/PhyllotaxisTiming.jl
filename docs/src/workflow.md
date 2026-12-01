@@ -10,7 +10,8 @@ explained in the following pages.
 Two groups of 50 stems with 40 organs each. For every stem we have, from the bottom to the top:
 
 - the absolute azimuth of each organ, in radians;
-- the length of stem below each organ, in mm (internodes from about 9 mm at the base to 3 mm at the top).
+- the length of stem below each organ, in mm (internodes from about 9 mm at the base to 3 mm at the top), along which
+  the twist of the stem accumulates.
 
 ```julia
 angles_wt, x_wt         # Vector{Vector{Float64}}: one vector per stem
@@ -31,14 +32,13 @@ a twist or a swap. That is what the next steps sort out.
 
 ## Step 1: reconstruct the orders
 
-Each group is fitted on its own. The twist of each stem is integrated out, with a weak prior on its population
-(in °/mm):
+Each group is fitted on its own. The twist of each stem is integrated out along the stem length, with the default
+priors ([The priors](priors.md)): a weak prior on the twist population, in °/mm.
 
 ```julia
 using PhyllotaxisTiming
 
-prior = TorsionPrior(mt = 0.0, st = 2.0, νt = 4.0, τt = 1.0)
-m = PhyllotaxisModelAD(angles_wt; torsion = prior, torsion_x = x_wt)
+m = PhyllotaxisModelAD(angles_wt; torsion_x = x_wt)
 r = fit_map(m)                                     # the longest step: use several threads
 post = order_posterior(r; nsamples = 200)          # the posterior of the order of each stem
 smp = order_samples(post, r.θ.η)                   # its samples, ready for step 2

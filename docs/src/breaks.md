@@ -89,8 +89,8 @@ reversal: the simulation also tests the restart of the order law. Each group is 
 ```julia
 using PhyllotaxisTiming
 
-r_wt = fit_map(PhyllotaxisModelAD(angles_wt; torsion = TorsionPrior(), torsion_x = x_wt))
-r_mutant = fit_map(PhyllotaxisModelAD(angles_mutant; torsion = TorsionPrior(), torsion_x = x_mutant))
+r_wt = fit_map(PhyllotaxisModelAD(angles_wt; torsion_x = x_wt))
+r_mutant = fit_map(PhyllotaxisModelAD(angles_mutant; torsion_x = x_mutant))
 
 b_wt = spiral_breaks(r_wt)          # the defaults: orientation breaks, a Beta prior (1, 99) on the rate
 b_mutant = spiral_breaks(r_mutant)

@@ -34,7 +34,9 @@ from its canonical place.
 **assumption** — no organ is displaced by more than ``k`` positions: ``|\sigma(p) - p| \le k``, with ``k = 4``.
 
 Then ``W_{p,j} = 0`` for ``|j - p| > k``: ``W`` is a band matrix. The assumption is checked afterwards: noticeable
-posterior probability at ``|d| = k`` means the band is too narrow.
+posterior probability at ``|d| = k`` means the band is too narrow. The converse does not hold: an organ displaced
+beyond the band lands near another displacement, or near its own place, depending on the canonical angle
+([The priors](priors.md#Where-the-default-gaps-come-from)), so the sure check is a refit with a larger ``k``.
 
 The band alone is not enough (a stem of 45 organs still has ``1.8 \times 10^{25}`` banded orders), but it creates a
 structure that is.

@@ -30,8 +30,6 @@ independent commitment delays (`simulate_stems(f::DelayLaw; ...)`, [§5](timing.
 probability `α`, else the Lucas angle (99.5°), the orientation ``o = \pm 1`` and the offset ``\phi`` are uniform.
 Other canonical angles are given by `angles`, with `α` holding one stick-breaking probability per angle but the last,
 as in the prior ([Canonical angles](canonical_angles.md)); a single angle needs no `α`.
-Another list of canonical angles is given by `angles`, with `α` a tuple of stick-breaking probabilities
-([Canonical angles](canonical_angles.md)).
 
 **The precision.** Each angle is von Mises around its site. Its concentration ``\kappa`` varies from stem to stem:
 ``\log\kappa`` is normal, with mean `logμκ` and sd `σκ` (``e^{1.85} \approx 6.4`` for the median stem of the

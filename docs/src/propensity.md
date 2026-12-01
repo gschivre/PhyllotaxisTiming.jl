@@ -57,11 +57,12 @@ sides would not pay for themselves:
 ## 4.3 Prior
 
 **assumption** — a larger displacement is never cheaper than a smaller one:
-``\eta_d = -(\Delta_1 + \dots + \Delta_d)`` with independent log-normal gaps ``\Delta_j > 0`` (default means 0.5, 1.25,
-2, 3.75).
+``\eta_d = -(\Delta_1 + \dots + \Delta_d)`` with independent log-normal gaps ``\Delta_j > 0`` (default means 1.2, 1.4,
+0.5, 0.5, calibrated on wild-type stems: [Where the default gaps come from](priors.md#Where-the-default-gaps-come-from)).
 
 The rare long displacements are set mostly by this prior, since a stem has few of them. For the fit, the gaps are
-mapped to the real line by a softplus (`LogNormalSoftPlus`).
+mapped to the real line by a softplus (`LogNormalSoftPlus`). The other parameters have weak priors too; what each
+default means, and a check of all of them by simulation, are on the page [The priors](priors.md).
 
 ## 4.4 Fitting
 
@@ -112,8 +113,8 @@ The propensity model reconstructs the orders well, but its parameters only descr
 says that displacements by two are rare, not why: whether they come from an organ initiated late or early, or how the
 displacements of neighbours go together. That needs a mechanism, the subject of [§5](timing.md).
 
-**Code.** `PhyllotaxisModelAD(angles, PhyllotaxisPrior(); outlier = true, torsion = TorsionPrior(...), torsion_x)`
-(`torsion = nothing`: no twist), `fit_map` (the one fitting function: it follows the model's options and returns a
+**Code.** `PhyllotaxisModelAD(angles, PhyllotaxisPrior(); torsion_x, torsion = TorsionPrior(), outlier = true)`
+(`torsion_x`: the stem length below each organ, or `:position`; `torsion = nothing`: no twist), `fit_map` (the one fitting function: it follows the model's options and returns a
 `PhyllotaxisFit`, whose display shows its checks; `fit_diagnostics`, `coef`, `coeftable`, `vcov`, `stderror`,
 `loglikelihood`), `constrained_parameters` (η is the full vector of ``2k + 1`` costs), `unconstrained_parameters`,
 `prior_mean_parameters`, `full_eta`; post-processing: `estimate_displacement_frequencies`,

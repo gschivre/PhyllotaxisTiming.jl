@@ -147,7 +147,7 @@ run_blocks!(mod, page, idxs; subs = ()) =
 
 # stems with a twist (degrees per position) for the angle-model and twist tests: one simulation, a coarse nuisance grid
 const TWIST = simulate_stems(LAW; plants = 8, organs = 40, logμκ = 1.8, torsion_mean = 4.0, torsion_sd = 3.0, rng = Xoshiro(21))
-twist_model(; torsion = nothing) = PhyllotaxisModelAD(TWIST.angles, PhyllotaxisPrior(); ngrid_ϕ = 8, ngrid_κ = 4, outlier = false, torsion)
+twist_model(; torsion = nothing) = PhyllotaxisModelAD(TWIST.angles, PhyllotaxisPrior(); ngrid_ϕ = 8, ngrid_κ = 4, outlier = false, torsion, torsion_x = :position)
 
 # spiral_breaks' log Z(j) by brute force on a short stem (no twist): every segmentation, every sequence of part values,
 # each part by a direct permanent at each phase and κ node (its sites at ϕ + o (i − 1) ψ in the stem's indices)
@@ -362,12 +362,12 @@ end
 
     @testset "Propensity model: densities, parameters, frequencies, simulation" begin
         data = [rand(Xoshiro(s), VonMises(0.0, 1.0), 20) for s in 1:3]
-        model = PhyllotaxisModelAD(data, PhyllotaxisPrior(); ngrid_ϕ = 8, ngrid_κ = 4, logspace = true, outlier = false)
+        model = PhyllotaxisModelAD(data, PhyllotaxisPrior(); ngrid_ϕ = 8, ngrid_κ = 4, logspace = true, outlier = false, torsion = nothing)
         θ = prior_mean(model)
         @test isfinite(LogDensityProblems.logdensity(model, θ))
-        lin = PhyllotaxisModelAD(data, PhyllotaxisPrior(); ngrid_ϕ = 8, ngrid_κ = 4, logspace = false, outlier = false)
+        lin = PhyllotaxisModelAD(data, PhyllotaxisPrior(); ngrid_ϕ = 8, ngrid_κ = 4, logspace = false, outlier = false, torsion = nothing)
         @test LogDensityProblems.logdensity(lin, θ) ≈ LogDensityProblems.logdensity(model, θ)
-        @test_throws ArgumentError PhyllotaxisModelAD([data[1][1:3]]) # band k = 4 longer than the stem
+        @test_throws ArgumentError PhyllotaxisModelAD([data[1][1:3]]; torsion = nothing) # band k = 4 longer than the stem
         # symmetric costs: k of them, mirrored in the full vector; the prior covers its own mean
         @test LogDensityProblems.dimension(model) == 4 + 3
         @test vec(log_propensity(model, θ)) == θ[1:4]
@@ -401,9 +401,16 @@ end
         @test_throws ArgumentError unconstrained_parameters(model; η = [-3.0, -2.4, -1.9, -0.8, 0.0, -0.9, -1.8, -2.6, -3.1], logμκ = 1.8, σκ = 0.1, α = 0.95) # asymmetric
         @test_throws ArgumentError unconstrained_parameters(model; η = η[6:8], logμκ = 1.8, σκ = 0.1, α = 0.95)
         # the dimension counts every parameter: π_o with outliers, (m_ω, s_ω) with the twist
-        mo = PhyllotaxisModelAD(data; ngrid_ϕ = 8, ngrid_κ = 4)
-        mt = PhyllotaxisModelAD(data; ngrid_ϕ = 8, ngrid_κ = 4, torsion = TorsionPrior())
+        mo = PhyllotaxisModelAD(data; ngrid_ϕ = 8, ngrid_κ = 4, torsion = nothing)
+        mt = PhyllotaxisModelAD(data; ngrid_ϕ = 8, ngrid_κ = 4, torsion = TorsionPrior(), torsion_x = :position)
         @test LogDensityProblems.dimension(mo) == 8 && LogDensityProblems.dimension(mt) == 10
+        # the twist is on by default: it needs the lengths of stem, or :position (with a prior per organ), or no twist
+        @test_throws ArgumentError PhyllotaxisModelAD(data; ngrid_ϕ = 8, ngrid_κ = 4)
+        @test_throws ArgumentError PhyllotaxisModelAD(data; ngrid_ϕ = 8, ngrid_κ = 4, torsion_x = :mm)
+        xmm = [torsion_coordinate(fill(6.0, length(y) - 1)) for y in data]
+        @test PhyllotaxisModelAD(data; ngrid_ϕ = 8, ngrid_κ = 4, torsion_x = xmm).torsion == TorsionPrior()
+        @test PhyllotaxisModelAD(data; ngrid_ϕ = 8, ngrid_κ = 4, torsion_x = :position).torsion == default_torsion_prior(:position)
+        @test default_torsion_prior(:position) == TorsionPrior(st = 12.0, τt = 6.0) && default_torsion_prior(xmm) == TorsionPrior()
         @test length(prior_mean(mt)) == length(prior_mean_parameters(mt)) == size(prior_CIs(mt), 1) == 10
         @test all(prior_CIs(mt)[:, 1] .< prior_mean(mt) .< prior_CIs(mt)[:, 2])
         ut = unconstrained_parameters(mt; η, logμκ = 1.8, σκ = 0.1, α = 0.95, outlier = 0.03, m_ω = 1.5, s_ω = 0.4)
@@ -434,10 +441,23 @@ end
             @test 1 < maxdisp(r) ≤ length(η)
             @test simulate_stems(vcat(reverse(η), 0.0, η); plants = 300, organs = 40, rng = Xoshiro(1)).orders == r.orders
         end
+        # simulate_stems(prior): parameters drawn from the priors, then stems drawn with them
+        pp = PhyllotaxisPrior(; aπ = 2.0, bπ = 8.0)
+        xs = [torsion_coordinate(fill(6.0, 29)) for _ in 1:4]
+        r = simulate_stems(pp; x = xs, plants = 4, organs = 30, rng = Xoshiro(2))
+        @test length(r.angles) == 4 && all(length.(r.angles) .== 30) && all(isperm, r.orders)
+        @test all(<(0), r.θ.η) && issorted(r.θ.η; rev = true) && r.θ.σκ > 0 && r.θ.s_ω > 0 && 0 < r.θ.outlier < 1
+        rn = simulate_stems(pp; torsion = nothing, outlier = false, plants = 3, organs = 10, rng = Xoshiro(3))
+        @test rn.θ.m_ω == rn.θ.s_ω == rn.θ.outlier == 0.0 && all(iszero, rn.torsion) && all(isempty, rn.outliers)
+        @test_throws ArgumentError simulate_stems(pp; plants = 2, organs = 10) # a twist needs x
+        # the prior's draws: the mean of the first gap, and the mean twist per organ with :position
+        θs = [simulate_stems(PhyllotaxisPrior(); x = :position, plants = 1, organs = 5, rng = Xoshiro(i)).θ for i in 1:2000]
+        @test mean(-θ.η[1] for θ in θs) ≈ 0.5 rtol = 0.1
+        @test std(θ.m_ω for θ in θs) ≈ 12.0 rtol = 0.1
     end
 
     @testset "Angle likelihood: analytic gradients and Hessian, per stem and summed" begin
-        m = PhyllotaxisModelAD(TWIST.angles[1:3]; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false)
+        m = PhyllotaxisModelAD(TWIST.angles[1:3]; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false, torsion = nothing)
         prob = TransformedLogDensityProblem(m)
         v = prior_mean_parameters(m) .+ 0.1
         l, g, H = AL.angle_vgh(m, v, nothing, 2)
@@ -449,9 +469,9 @@ end
         ωs = [1.0, -2.0, 3.0]
         l2, g2, _ = AL.angle_vgh(m, v, ωs, 1)
         @test g2 ≈ ForwardDiff.gradient(w -> AL.angle_vgh(m, w, ωs, 0)[1], v) rtol = 1.0e-6
-        @test stem_loglik(m, v, 2; ω = -2.0) ≈ stem_loglik(PhyllotaxisModelAD([corrected_angles(m, 2; ω = -2.0)]; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false), v, 1)
+        @test stem_loglik(m, v, 2; ω = -2.0) ≈ stem_loglik(PhyllotaxisModelAD([corrected_angles(m, 2; ω = -2.0)]; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false, torsion = nothing), v, 1)
         # outlier angles: gradient and Hessian, and π_o → 0 gives back the model without outliers
-        mo = PhyllotaxisModelAD(TWIST.angles[1:3]; ngrid_ϕ = 8, ngrid_κ = 4, outlier = true)
+        mo = PhyllotaxisModelAD(TWIST.angles[1:3]; ngrid_ϕ = 8, ngrid_κ = 4, outlier = true, torsion = nothing)
         uo = prior_mean_parameters(mo) .+ 0.1
         lo, go, Ho = AL.angle_vgh(mo, uo, nothing, 2)
         fo(w) = AL.angle_vgh(mo, w, nothing, 0)[1]
@@ -463,7 +483,7 @@ end
 
     @testset "Angle likelihood: type stability and allocations (regression guards)" begin
         for outlier in (false, true)
-            m = PhyllotaxisModelAD(TWIST.angles[1:2]; ngrid_ϕ = 4, ngrid_κ = 3, outlier)
+            m = PhyllotaxisModelAD(TWIST.angles[1:2]; ngrid_ϕ = 4, ngrid_κ = 3, outlier, torsion = nothing)
             u = prior_mean_parameters(m)
             p = @inferred AL.stem_params(m, u)
             @test (p.outlier === nothing) == !outlier
@@ -483,7 +503,7 @@ end
             @test allocs(PhyllotaxisTiming.Permanents.forward!, fws.perm, 40) == 0
         end
         # dual numbers through the kernel (the Hessian pass)
-        m = PhyllotaxisModelAD(TWIST.angles[1:2]; ngrid_ϕ = 4, ngrid_κ = 3)
+        m = PhyllotaxisModelAD(TWIST.angles[1:2]; ngrid_ϕ = 4, ngrid_κ = 3, torsion = nothing)
         ud = AL._seed(prior_mean_parameters(m))
         @inferred Union{Tuple{eltype(ud), Nothing}, Tuple{eltype(ud), Vector{eltype(ud)}}} AL._data_value_grad(m, ud, nothing, true)
     end
@@ -522,7 +542,7 @@ end
         # likelihood, gradient and Hessian with one and with three canonical angles
         for (pr, M) in ((PhyllotaxisPrior(; aα = (), bα = (), angles = Golden_angle), 0), (p3, 2))
             for outlier in (false, true)
-                m = PhyllotaxisModelAD(TWIST.angles[1:3], pr; ngrid_ϕ = 8, ngrid_κ = 4, outlier)
+                m = PhyllotaxisModelAD(TWIST.angles[1:3], pr; ngrid_ϕ = 8, ngrid_κ = 4, outlier, torsion = nothing)
                 @test AL.nmodel(m) == 4 + 2 + M + outlier && length(AL._parnames(m)) == AL.nmodel(m)
                 v = prior_mean_parameters(m) .+ 0.1
                 f(w) = AL.angle_vgh(m, w, nothing, 0)[1]
@@ -539,7 +559,7 @@ end
         end
         # the twist integrated out, three angles: gradient and Hessian against central differences (the node-integrated
         # value is a Float64 path, so ForwardDiff cannot run through it)
-        mt3 = PhyllotaxisModelAD(TWIST.angles[1:3], p3; ngrid_ϕ = 8, ngrid_κ = 4, torsion = TorsionPrior(mt = 0.0, st = 10.0, νt = 4.0, τt = 5.0))
+        mt3 = PhyllotaxisModelAD(TWIST.angles[1:3], p3; ngrid_ϕ = 8, ngrid_κ = 4, torsion = TorsionPrior(mt = 0.0, st = 10.0, νt = 4.0, τt = 5.0), torsion_x = :position)
         u3 = prior_mean_parameters(mt3)[1:AL.nmodel(mt3)]
         nd3 = AL._place_nodes(mt3, u3)
         v3 = [u3; 3.5; log(2.5)]
@@ -551,14 +571,14 @@ end
         @test g3 ≈ [(fv3(v3 .+ h .* e) - fv3(v3 .- h .* e)) / 2h for e in eachcol(E)] rtol = 1.0e-5
         @test H3 ≈ reduce(hcat, [(gv3(v3 .+ h .* e) - gv3(v3 .- h .* e)) / 2h for e in eachcol(E)]) rtol = 1.0e-4
         # a single angle: the likelihood of the default prior with α → 1
-        mg = PhyllotaxisModelAD(TWIST.angles[1:3], PhyllotaxisPrior(; aα = (), bα = (), angles = Golden_angle); ngrid_ϕ = 8, ngrid_κ = 4)
-        m2 = PhyllotaxisModelAD(TWIST.angles[1:3]; ngrid_ϕ = 8, ngrid_κ = 4)
+        mg = PhyllotaxisModelAD(TWIST.angles[1:3], PhyllotaxisPrior(; aα = (), bα = (), angles = Golden_angle); ngrid_ϕ = 8, ngrid_κ = 4, torsion = nothing)
+        m2 = PhyllotaxisModelAD(TWIST.angles[1:3]; ngrid_ϕ = 8, ngrid_κ = 4, torsion = nothing)
         θg = constrained_parameters(mg, prior_mean_parameters(mg))
         @test angle_loglikelihood(mg, prior_mean_parameters(mg)) ≈
             angle_loglikelihood(m2, unconstrained_parameters(m2; η = θg.η, θg.logμκ, θg.σκ, α = 1 - 1.0e-12, θg.outlier)) rtol = 1.0e-8
         # stems at 180° are recognised when 180° is in the list; spiral stems are not
         sd = simulate_stems(LAW; plants = 40, organs = 30, logμκ = 1.8, α = (0.5, 0.5), angles = p3.angles, rng = Xoshiro(21))
-        m3 = PhyllotaxisModelAD(sd.angles, p3; ngrid_ϕ = 16, ngrid_κ = 4, outlier = false)
+        m3 = PhyllotaxisModelAD(sd.angles, p3; ngrid_ϕ = 16, ngrid_κ = 4, outlier = false, torsion = nothing)
         post = spiral_posterior(m3, unconstrained_parameters(m3; η = [-0.8, -1.9, -2.4, -3.0], logμκ = 1.8, σκ = 0.1, α = (0.5, 0.5)))
         # (Float64(π) == π is false: π is compared exactly)
         @test mean((p.p_angle[3] > 0.5) == (ψ == p3.angles[3]) for (p, ψ) in zip(post, sd.ψ)) ≥ 0.95
@@ -580,7 +600,7 @@ end
         η = [-3.5, -2.5, -1.2, 0.0, -1.2, -2.5, -3.5]
         sA = simulate_stems(η; plants = 30, organs = 35, logμκ = 2.0, σκ = 0.2, outlier = 0.06, rng = Xoshiro(9))
         μΔ, σΔ = η_prior((0.5, 1.25, 2.0), (0.1, 0.75, 2.0))
-        mA = PhyllotaxisModelAD(sA.angles, PhyllotaxisPrior(; μΔ, σΔ); ngrid_ϕ = 8, ngrid_κ = 4, outlier = true)
+        mA = PhyllotaxisModelAD(sA.angles, PhyllotaxisPrior(; μΔ, σΔ); ngrid_ϕ = 8, ngrid_κ = 4, outlier = true, torsion = nothing)
         fA = fit_map(mA)
         @test fA isa PhyllotaxisFit && fA.converged && fA.twist === nothing
         # the convergence keywords reach the optimiser: one Newton step is not enough, and is reported as such
@@ -592,11 +612,11 @@ end
         for v in (NaN, Inf)
             dv = deepcopy(sA.angles)
             dv[2][5] = v
-            @test_throws ArgumentError PhyllotaxisModelAD(dv)
+            @test_throws ArgumentError PhyllotaxisModelAD(dv; torsion = nothing)
         end
         dm = [Vector{Union{Missing, Float64}}(y) for y in sA.angles]
         dm[1][1] = missing
-        @test_throws ArgumentError PhyllotaxisModelAD(dm)
+        @test_throws ArgumentError PhyllotaxisModelAD(dm; torsion = nothing)
         tx = [PhyllotaxisTiming.torsion_coordinate(length(y)) for y in sA.angles]
         tx[3][4] = NaN
         @test_throws ArgumentError PhyllotaxisModelAD(sA.angles; torsion_x = tx)
@@ -618,7 +638,7 @@ end
         @test isempty(d.low_stems) # stems of the model's own law
         # a stem of uniform angles among them is flagged
         bad = [sA.angles[1:29]; [2π .* rand(Xoshiro(3), 35)]]
-        fbad = fit_map(PhyllotaxisModelAD(bad, PhyllotaxisPrior(; μΔ, σΔ); ngrid_ϕ = 8, ngrid_κ = 4, outlier = true); u0 = fA.u)
+        fbad = fit_map(PhyllotaxisModelAD(bad, PhyllotaxisPrior(; μΔ, σΔ); ngrid_ϕ = 8, ngrid_κ = 4, outlier = true, torsion = nothing); u0 = fA.u)
         @test fit_diagnostics(fbad).low_stems == [30]
         txt = sprint(show, MIME"text/plain"(), fA)
         @test occursin("converged", txt) && occursin("π_o", txt) && occursin("Laplace log evidence", txt)
@@ -637,7 +657,7 @@ end
         @test all(maximum(abs, sin.((sx.angles[s] .- (sx.ϕ[s] .+ sx.o[s] .* (sx.orders[s] .- 1) .* sx.ψ[s])) ./ 2)) < 0.05 for s in 1:3)
         # spiral of each stem: golden vs Lucas and the orientation
         sp = simulate_stems(LAW; plants = 30, organs = 30, logμκ = 1.8, α = 0.6, rng = Xoshiro(12))
-        m = PhyllotaxisModelAD(sp.angles; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false)
+        m = PhyllotaxisModelAD(sp.angles; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false, torsion = nothing)
         post = spiral_posterior(m, unconstrained_parameters(m; η = [-0.8, -1.9, -2.4, -3.0], logμκ = 1.8, σκ = 0.1, α = 0.6))
         @test mean((p.p_angle[2] > 0.5) == (ψ == PhyllotaxisTiming.Lucas_angle) for (p, ψ) in zip(post, sp.ψ)) ≥ 0.9
         @test all(p -> sum(p.p_angle) ≈ 1, post)
@@ -661,7 +681,7 @@ end
         # short stems, three canonical angles: log Z(j) exact for single and joint kinds
         ss = simulate_stems([-1.2, -2.6, -3.4, -4.2]; plants = 6, organs = 7, logμκ = 1.8, α = 0.7, outlier = 0.02, rng = Xoshiro(3))
         p3pr = PhyllotaxisPrior(; aα = (70, 50), bα = (30, 50), angles = (Golden_angle, Lucas_angle, π))
-        fs = fit_map(PhyllotaxisModelAD(ss.angles, p3pr; ngrid_ϕ = 6, ngrid_κ = 3))
+        fs = fit_map(PhyllotaxisModelAD(ss.angles, p3pr; ngrid_ϕ = 6, ngrid_κ = 3, torsion = nothing))
         for kd in ((:orientation,), (:phase,), (:precision,), (:orientation, :angle, :precision))
             sb = spiral_breaks(fs; kind = kd, break_rate = 0.05)
             @test sb.stems[1].logZ ≈ brute_breaks(fs, 1, kd) atol = 1.0e-9
@@ -683,7 +703,7 @@ end
         θold(j) = sr.ϕ[1] + o * (j - 1) * ψ
         θnew(j) = (j < 19 ? θold(j) : ϕ2 - o * (j - 1) * ψ)
         sr.angles[1] .= [mod2pi(y[p] + θnew(sr.orders[1][p]) - θold(sr.orders[1][p])) for p in 1:36]
-        fr = fit_map(PhyllotaxisModelAD(sr.angles; ngrid_ϕ = 16, ngrid_κ = 4))
+        fr = fit_map(PhyllotaxisModelAD(sr.angles; ngrid_ϕ = 16, ngrid_κ = 4, torsion = nothing))
         br = spiral_breaks(fr)
         @test br.stems[1].logBF > 5 && 1 - br.stems[1].p_breaks[1] > 0.95
         @test sum(br.stems[1].p_cut[18:20]) > 0.8
@@ -1008,7 +1028,7 @@ end
         # the re-weighting: the tail masses must come back
         truth = GaussianExpTails(0.42; πL = 0.08, mL = 1.2, πE = 0.08, mE = 1.0)
         sim = simulate_stems(truth; plants = 40, organs = 35, logμκ = 1.9, σκ = 0.15, rng = Xoshiro(41))
-        m = PhyllotaxisModelAD(sim.angles; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false)
+        m = PhyllotaxisModelAD(sim.angles; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false, torsion = nothing)
         r = fit_map(m)
         post = order_posterior(r; nsamples = 60, rng = Xoshiro(42))
         smp = order_samples(post, r.θ.η)
@@ -1119,9 +1139,14 @@ end
         run_blocks!(laws, "custom_laws.md", 1:3)
         @test laws.st.converged && rand(Xoshiro(1), laws.GumbelDelay(0.4)) isa Float64
         # simulating stems, and the posterior predictive check on a small fit
-        sim = doc_sandbox(; m = PhyllotaxisModelAD(tiny(11).angles; ngrid_ϕ = 8, ngrid_κ = 4))
+        sim = doc_sandbox(; m = PhyllotaxisModelAD(tiny(11).angles; ngrid_ϕ = 8, ngrid_κ = 4, torsion = nothing))
         run_blocks!(sim, "simulation.md", 1:4; subs = ["for _ in 1:200]" => "for _ in 1:3]"])
         @test length(sim.sim.angles) == 70 && 0 ≤ sim.observed ≤ 1 && length(sim.replicated) == 3
+        # the priors: adapting them, and the prior predictive check
+        t12 = tiny(12)
+        pri = doc_sandbox(; t12.angles, t12.x)
+        run_blocks!(pri, "priors.md", 2:3; subs = ["map(1:400)" => "map(1:3)"])
+        @test pri.m.torsion == TorsionPrior(; mt = 1.0, st = 0.3) && length(pri.draws) == 3 && length(pri.draws[1].profile) == 4
         # canonical angles: the priors, a noble angle, and the example at 180°
         ang = doc_sandbox()
         run_blocks!(ang, "canonical_angles.md", 1:3; subs = ["plants = 40, organs = 40" => "plants = 8, organs = 25"])

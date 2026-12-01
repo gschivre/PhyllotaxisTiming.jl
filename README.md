@@ -34,7 +34,9 @@ orientation, a switch of its angle), with the number of breaks of each stem and 
 For each stem, from the bottom to the top:
 
 - the **absolute azimuth** of each organ (radians);
-- optionally, the **internode lengths** (mm), so that the twist of the stem is measured per mm of stem;
+- the **internode lengths** (mm), along which the stem twists. The model can run without them, with the twist
+  counted per organ instead (`torsion_x = :position`), but the twist of a stem accumulates with its length, not with
+  its organ count;
 - optionally, **daily counts of open flowers**, to convert delays from plastochrons into hours.
 
 ## Installation
@@ -58,9 +60,8 @@ law = GaussianExpTails(0.42; πL = 0.06, mL = 1.5, πE = 0.06, mE = 1.0)
 angles = simulate_stems(law; plants = 60, organs = 45, x, logμκ = 1.8, torsion_mean = 0.2, torsion_sd = 0.15,
     rng = Xoshiro(1)).angles
 
-# 1. reconstruct the orders (the twist of each stem is integrated out)
-prior = TorsionPrior(mt = 0.0, st = 2.0, νt = 4.0, τt = 1.0)  # twist prior, in °/mm
-m = PhyllotaxisModelAD(angles; torsion = prior, torsion_x = x)
+# 1. reconstruct the orders (the twist of each stem is integrated out, along the stem length x)
+m = PhyllotaxisModelAD(angles; torsion_x = x)       # default priors: PhyllotaxisPrior() and TorsionPrior()
 r = fit_map(m)                                     # prints its convergence checks and parameter table
 dec = decode_orders(r; full = true)                # the most probable order of each stem, with its twist and spiral
 post = order_posterior(r; nsamples = 200)          # the full posterior of the order: probabilities and samples

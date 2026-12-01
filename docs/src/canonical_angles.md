@@ -68,7 +68,7 @@ sim = simulate_stems([-1.2, -2.5, -3.1, -4.0]; plants = 40, organs = 40, logμκ
     rng = Xoshiro(3))
 
 prior = PhyllotaxisPrior(; angles, aα = (95, 999), bα = (5, 1))
-r = fit_map(PhyllotaxisModelAD(sim.angles, prior))
+r = fit_map(PhyllotaxisModelAD(sim.angles, prior; torsion = nothing)) # simulated without twist; measured stems: torsion_x
 post = spiral_posterior(r)
 p180 = [p.p_angle[3] for p in post]          # the posterior probability of 180° of each stem
 ```

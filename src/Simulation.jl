@@ -10,7 +10,8 @@
 
 Simulated stems (angles, true orders, twist rates). Methods: `simulate_stems(η; ...)` (orders from the banded permanent
 with log-propensities η), `simulate_stems(f::DelayLaw; ...)` (orders from independent commitment delays f), both with
-the same angle and twist options, and `simulate_stems(fit)` (stems like the data, from a fitted model).
+the same angle and twist options, `simulate_stems(fit)` (stems like the data, from a fitted model) and
+`simulate_stems(prior)` (stems drawn from the priors, a prior predictive check).
 """
 function simulate_stems end
 
@@ -161,6 +162,37 @@ function simulate_stems(fit::PhyllotaxisFit; laplace::Bool = false, rng::Abstrac
         outlier = θ.outlier, torsion_mean = mω, torsion_sd = sω, rng
     )
     return (; sim..., θ)
+end
+
+"""
+    simulate_stems(prior::PhyllotaxisPrior; x, torsion = default_torsion_prior(x), outlier = true, plants = 100,
+        organs = 50, rng)
+
+Stems drawn from the prior, for a prior predictive check: the parameters are drawn once from `prior` and `torsion`
+(costs η, precision law `log μκ`, `σκ`, stick-breaking α, outlier probability `π_o` with `outlier = true`, twist law
+`m_ω`, `s_ω`), then `plants` stems are drawn with them as by `simulate_stems(η; ...)`. Calling it many times shows
+what the priors say before any data, e.g. the divergence angles (`divergence_angles`) and the overtaking profile of
+the true orders. `x`, the twist coordinate, as in `PhyllotaxisModelAD`: the length of stem below each organ (mm),
+`:position`, or omitted with `torsion = nothing`. Returns the result of `simulate_stems(η; ...)` with the parameters
+drawn, `θ = (; η, logμκ, σκ, α, outlier, m_ω, s_ω)` (η: the k costs η_1..η_k).
+"""
+function simulate_stems(
+        prior::PhyllotaxisPrior; x = nothing, torsion::Union{Nothing, TorsionPrior} = default_torsion_prior(x), outlier::Bool = true,
+        plants::Int = 100, organs = 50, rng::AbstractRNG = Random.default_rng()
+    )
+    ns = organs isa Integer ? fill(organs, plants) : collect(organs)
+    xs = _torsion_coordinates([1:n for n in ns], torsion, x)
+    η = rand(rng, LogNormalSoftPlus(collect(prior.μΔ), collect(prior.σΔ)))
+    logμκ = rand(rng, Normal(prior.mκ, prior.sκ))
+    σκ = rand(rng, _halft(prior.νκ, prior.τκ))
+    α = map((a, b) -> rand(rng, Beta(a, b)), prior.aα, prior.bα)
+    π_o = outlier ? rand(rng, Beta(prior.aπ, prior.bπ)) : 0.0
+    m_ω, s_ω = (torsion === nothing ? (0.0, 0.0) : (rand(rng, Normal(torsion.mt, torsion.st)), rand(rng, _halft(torsion.νt, torsion.τt))))
+    sim = simulate_stems(
+        η; plants, organs = ns, x = xs, logμκ, σκ, α, prior.angles, outlier = π_o, torsion_mean = m_ω,
+        torsion_sd = s_ω, rng
+    )
+    return (; sim..., θ = (; η, logμκ, σκ, α, outlier = π_o, m_ω, s_ω))
 end
 
 """

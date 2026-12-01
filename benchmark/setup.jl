@@ -9,10 +9,10 @@ const PE = PF.Permanents
 # 40 stems of 40 organs, the default grids (32 ϕ × 16 κ), outliers on; and the same stems with a twist (coarse grids)
 const LAW = GaussianExpTails(0.42; πL = 0.06, mL = 1.5, πE = 0.06, mE = 1.0)
 const SIM = simulate_stems(LAW; plants = 40, organs = 40, logμκ = 1.8, rng = Xoshiro(1)) # (the baseline of the 2026-11 rework)
-const MB = PhyllotaxisModelAD(SIM.angles; outlier = true)
+const MB = PhyllotaxisModelAD(SIM.angles; outlier = true, torsion = nothing)
 const UB = prior_mean_parameters(MB)
 const SIMT = simulate_stems(LAW; plants = 40, organs = 40, logμκ = 1.8, torsion_mean = 2.0, torsion_sd = 1.5, rng = Xoshiro(2))
-const MT = PhyllotaxisModelAD(SIMT.angles; ngrid_ϕ = 16, ngrid_κ = 8, outlier = true, torsion = TorsionPrior(st = 5.0))
+const MT = PhyllotaxisModelAD(SIMT.angles; ngrid_ϕ = 16, ngrid_κ = 8, outlier = true, torsion = TorsionPrior(st = 5.0), torsion_x = :position)
 
 # one stem: its workspace, parameters and a filled weight table
 const P1 = AL.stem_params(MB, UB)

@@ -21,7 +21,7 @@ function angles_example()
         rng = Xoshiro(3)
     )
     prior = PhyllotaxisPrior(; angles, aα = (95, 999), bα = (5, 1))
-    r = fit_map(PhyllotaxisModelAD(sim.angles, prior))
+    r = fit_map(PhyllotaxisModelAD(sim.angles, prior; torsion = nothing))
     post = spiral_posterior(r)
     # the evidence of a 180° stem: its log-likelihood under 180° alone against golden alone
     out = (; sim, θ = r.θ, p_angle = [p.p_angle for p in post], u = r.u)

@@ -145,7 +145,7 @@ function pl_checks(; β = 0.4)
     rng = Xoshiro(7)
     y = mod2pi.(deg2rad(137.5) .* (0:29) .+ 0.3 .* randn(rng, 30))
     ngrid_ϕ, ngrid_κ = 8, 4
-    mm = PhyllotaxisModelAD([y]; ngrid_ϕ, ngrid_κ, outlier = false)
+    mm = PhyllotaxisModelAD([y]; ngrid_ϕ, ngrid_κ, outlier = false, torsion = nothing)
     k, grid = mm.k, mm.grid
     η = full_eta(mm, constrained_parameters(mm, prior_mean_parameters(mm)))
     fws = AL.StemWorkspace(Float64, PermutationGraph(k), 30, ngrid_ϕ, ngrid_κ; logspace = true)

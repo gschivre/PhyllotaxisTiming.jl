@@ -4,9 +4,9 @@
 include(joinpath(@__DIR__, "setup.jl"))
 
 # compile everything on a small model first
-let m = PhyllotaxisModelAD(SIM.angles[1:3]; ngrid_ϕ = 4, ngrid_κ = 3, torsion = TorsionPrior(st = 5.0))
+let m = PhyllotaxisModelAD(SIM.angles[1:3]; ngrid_ϕ = 4, ngrid_κ = 3, torsion = TorsionPrior(st = 5.0), torsion_x = :position)
     fit_map(m; recenter = 0)
-    fit_map(PhyllotaxisModelAD(SIM.angles[1:3]; ngrid_ϕ = 4, ngrid_κ = 3))
+    fit_map(PhyllotaxisModelAD(SIM.angles[1:3]; ngrid_ϕ = 4, ngrid_κ = 3, torsion = nothing))
 end
 
 results = (;

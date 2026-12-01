@@ -29,8 +29,11 @@ function corrected_angles end
 """
     TorsionPrior(mt = 0.0, st = 2.0, νt = 4.0, τt = 1.0)
 
-Hyperprior of the twist population `ω_s ~ N(m_ω, s_ω²)`, in degrees per unit of the coordinate (°/mm with internodes):
-`m_ω ~ N(mt, st²)`, `s_ω ~ half-t(νt, τt)`. An informative prior on the mean twist is a small st.
+Hyperprior of the twist population `ω_s ~ N(m_ω, s_ω²)`, in degrees per unit of the coordinate `torsion_x` (°/mm with
+internode lengths): `m_ω ~ N(mt, st²)`, `s_ω ~ half-t(νt, τt)`. The default, that of `PhyllotaxisModelAD` with internode lengths, puts the
+mean twist within about ±4°/mm (two sd) and the spread between stems below 2.1°/mm with probability 0.9 (median 0.74):
+wide for Arabidopsis inflorescences, which twist by about 1°/mm. An informative prior on the mean twist is a small
+st. For rates per organ (`torsion_x = :position`), see `default_torsion_prior`.
 """
 Base.@kwdef struct TorsionPrior
     mt::Float64 = 0.0
@@ -38,6 +41,16 @@ Base.@kwdef struct TorsionPrior
     νt::Float64 = 4.0
     τt::Float64 = 1.0
 end
+
+"""
+    default_torsion_prior(torsion_x = nothing; internode = 6.0)
+
+The twist prior a model uses when none is given: `TorsionPrior()` (°/mm) for lengths of stem, and for
+`torsion_x = :position` (degrees per organ) the same prior scaled by a typical internode of `internode` mm (6 mm, that
+of Arabidopsis inflorescences): `TorsionPrior(st = 2 internode, τt = internode)`.
+"""
+default_torsion_prior(torsion_x = nothing; internode::Real = 6.0) =
+    torsion_x === :position ? TorsionPrior(st = 2.0 * internode, τt = 1.0 * internode) : TorsionPrior()
 
 "log hyperprior of (`m_ω`, `log s_ω`), Jacobian of the log included"
 torsion_hyperprior(p::TorsionPrior, m, logs) = logpdf(Normal(p.mt, p.st), m) + logpdf(_halft(p.νt, p.τt), exp(logs)) + logs

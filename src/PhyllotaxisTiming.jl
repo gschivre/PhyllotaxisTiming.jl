@@ -52,7 +52,7 @@ include("Simulation.jl")
 include("Plastochron.jl")
 
 # the propensity model: data, prior, fit and its result
-export PhyllotaxisModelAD, PhyllotaxisPrior, TorsionPrior, torsion_coordinate, fit_map, PhyllotaxisFit, fit_diagnostics,
+export PhyllotaxisModelAD, PhyllotaxisPrior, TorsionPrior, default_torsion_prior, torsion_coordinate, fit_map, PhyllotaxisFit, fit_diagnostics,
     coef, coefnames, vcov, stderror, coeftable, loglikelihood, dof, nobs
 # parameters and prior
 export constrained_parameters, unconstrained_parameters, prior_mean_parameters, prior_mean, rand_priorparameters,
