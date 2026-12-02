@@ -450,9 +450,10 @@ end
         rn = simulate_stems(pp; torsion = nothing, outlier = false, plants = 3, organs = 10, rng = Xoshiro(3))
         @test rn.θ.m_ω == rn.θ.s_ω == rn.θ.outlier == 0.0 && all(iszero, rn.torsion) && all(isempty, rn.outliers)
         @test_throws ArgumentError simulate_stems(pp; plants = 2, organs = 10) # a twist needs x
-        # the prior's draws: the mean of the first gap, and the mean twist per organ with :position
+        # the prior's draws: the means of the default gaps (1.2, 1.4, 0.5, 0.5), and the mean twist per organ with :position
         θs = [simulate_stems(PhyllotaxisPrior(); x = :position, plants = 1, organs = 5, rng = Xoshiro(i)).θ for i in 1:2000]
-        @test mean(-θ.η[1] for θ in θs) ≈ 0.5 rtol = 0.1
+        gaps(η) = -diff(vcat(0.0, η))
+        @test mean(gaps(θ.η) for θ in θs) ≈ [1.2, 1.4, 0.5, 0.5] rtol = 0.1
         @test std(θ.m_ω for θ in θs) ≈ 12.0 rtol = 0.1
     end
 

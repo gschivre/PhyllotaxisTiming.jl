@@ -61,7 +61,7 @@ angles = simulate_stems(law; plants = 60, organs = 45, x, logμκ = 1.8, torsion
     rng = Xoshiro(1)).angles
 
 # 1. reconstruct the orders (the twist of each stem is integrated out, along the stem length x)
-m = PhyllotaxisModelAD(angles; torsion_x = x)       # default priors: PhyllotaxisPrior() and TorsionPrior()
+m = PhyllotaxisModelAD(angles; torsion_x = x)      # default priors: PhyllotaxisPrior() and TorsionPrior()
 r = fit_map(m)                                     # prints its convergence checks and parameter table
 dec = decode_orders(r; full = true)                # the most probable order of each stem, with its twist and spiral
 post = order_posterior(r; nsamples = 200)          # the full posterior of the order: probabilities and samples
@@ -78,8 +78,8 @@ prof.q, prof.se                                    # the result to report; inf.p
 
 The model is also a simulator: stems with a known order, angular imprecision, twist and aberrant angles, e.g. to test
 a measurement pipeline or a statistic of divergence angles. `simulate_stems(η; organs, x, logμκ, σκ, α, outlier,
-torsion_mean, torsion_sd)`, `divergence_angles(y; o)`; `simulate_stems(fit)` draws stems like the data of a fit (posterior
-predictive checks). See the manual page "Simulating stems".
+torsion_mean, torsion_sd)`, `divergence_angles(y; o)`; `simulate_stems(fit)` draws stems like the data of a fit
+(posterior predictive checks). See the manual page "Simulating stems".
 
 ## Custom delay laws
 
@@ -144,24 +144,11 @@ To build the manual locally, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Authorship and AI assistance
 
-PhyllotaxisTiming.jl is developed by Geoffrey Schivre. The reconstruction of the orders from the angles (step 1: the
-angle model, the propensity model and the exact sum over orders) is the author's work. It is the starting point of the
-commitment-timing approach of step 2.
-
-Claude (Opus 5.5, Anthropic), an AI model used as a coding and analysis agent through Claude Code, contributed under
-the author's direction:
-
-- the commitment-timing approach: scoring a delay law on the orders reconstructed in step 1, with the exact order
-  likelihood and the re-weighting identity;
-- its implementation (`CommitmentTiming`: the delay-law fit with exact derivatives, the shared-core option, the
-  overtaking profile, and the `DelayLaw` interface for user-defined laws, at the author's request), its tests and its
-  validation on simulated stems;
-- the code review and cleanup of version 0.3, and the manual;
-- in version 0.4, at the author's request: the single fitting interface (`fit_map`, `PhyllotaxisFit` and its
-  diagnostics), the performance work on the likelihood, and the stem-simulation interface and its manual page.
-
-The author chose the questions, reviewed the results and the code, made the modelling decisions, and is responsible
-for the package and for its use in publications.
+PhyllotaxisTiming.jl is developed by Geoffrey Schivre, whose reconstruction of the orders from the angles (the angle
+model, the propensity model and the exact sum over orders) is the basis of the package. Claude (Opus 5.5, Anthropic),
+used as a coding agent through Claude Code under the author's direction, contributed the commitment-timing step, much
+of the implementation, the tests and the manual. The author chose the questions, made the modelling decisions,
+reviewed the code and the results, and is responsible for the package and for its use in publications.
 
 ## Licence
 
