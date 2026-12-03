@@ -14,6 +14,7 @@ PhyllotaxisTiming
 Modules = [PhyllotaxisTiming]
 Pages = ["PropensityModel.jl", "PropensityPriors.jl", "Fitting.jl"]
 Private = false
+Filter = t -> !(t isa Union{Function, Type, Module}) || Base.isexported(PhyllotaxisTiming, nameof(t))
 ```
 
 ## Simulation
@@ -22,6 +23,7 @@ Private = false
 Modules = [PhyllotaxisTiming]
 Pages = ["Simulation.jl"]
 Private = false
+Filter = t -> !(t isa Union{Function, Type, Module}) || Base.isexported(PhyllotaxisTiming, nameof(t))
 ```
 
 ## Angle likelihood, decoding and order posterior
@@ -30,6 +32,7 @@ Private = false
 Modules = [PhyllotaxisTiming]
 Pages = ["AngleLikelihood.jl", "Decoding.jl"]
 Private = false
+Filter = t -> !(t isa Union{Function, Type, Module}) || Base.isexported(PhyllotaxisTiming, nameof(t))
 ```
 
 ## Breaks of the spiral
@@ -38,6 +41,7 @@ Private = false
 Modules = [PhyllotaxisTiming]
 Pages = ["Breaks.jl"]
 Private = false
+Filter = t -> !(t isa Union{Function, Type, Module}) || Base.isexported(PhyllotaxisTiming, nameof(t))
 ```
 
 ## Stem twist
@@ -46,6 +50,7 @@ Private = false
 Modules = [PhyllotaxisTiming]
 Pages = ["Torsion.jl"]
 Private = false
+Filter = t -> !(t isa Union{Function, Type, Module}) || Base.isexported(PhyllotaxisTiming, nameof(t))
 ```
 
 ## Commitment timing
@@ -54,6 +59,7 @@ Private = false
 Modules = [PhyllotaxisTiming]
 Pages = ["CommitmentTiming.jl"]
 Private = false
+Filter = t -> !(t isa Union{Function, Type, Module}) || Base.isexported(PhyllotaxisTiming, nameof(t))
 ```
 
 ## Plastochron
@@ -62,6 +68,7 @@ Private = false
 Modules = [PhyllotaxisTiming]
 Pages = ["Plastochron.jl"]
 Private = false
+Filter = t -> !(t isa Union{Function, Type, Module}) || Base.isexported(PhyllotaxisTiming, nameof(t))
 ```
 
 ## Numerical tools
@@ -70,6 +77,7 @@ Private = false
 Modules = [PhyllotaxisTiming]
 Pages = ["Common.jl"]
 Private = false
+Filter = t -> !(t isa Union{Function, Type, Module}) || Base.isexported(PhyllotaxisTiming, nameof(t))
 ```
 
 ## Internals (not exported)
@@ -94,10 +102,12 @@ PhyllotaxisTiming.Permanents.cycle_lengths
 The likelihood of one stem, the derivatives behind `fit_map`, and the twist quadrature:
 
 ```@docs
+PhyllotaxisTiming.StemWorkspace
 PhyllotaxisTiming.stem_loglik!
 PhyllotaxisTiming.angle_vgh
 PhyllotaxisTiming.twist_vgh
 PhyllotaxisTiming.GradientCache
+PhyllotaxisTiming.TorsionNodes
 PhyllotaxisTiming.stem_nodes
 PhyllotaxisTiming.scan_rate
 PhyllotaxisTiming.golden_section_max
