@@ -26,7 +26,7 @@ function run_variant(key, rep; nnodes = 5, outlier_sim = 0.0, outlier_fit = fals
     stage("$(tag): fit")
     d = simulate_set(key, rep; outlier = outlier_sim)
     prior = flat_prior ? PhyllotaxisPrior(; aπ = 1.0, bπ = 1.0) : PhyllotaxisPrior() # π_o ~ Beta(1, 1) or the default
-    m = PhyllotaxisModelAD(d.sim.angles, prior; torsion = TPRIOR, torsion_x = d.x, outlier = outlier_fit)
+    m = PhyllotaxisModel(d.sim.angles, prior; torsion = TPRIOR, torsion_x = d.x, outlier = outlier_fit)
     t_fit = @elapsed r = fit_map(m; nodes_kw = (; nnodes))
     θ = r.θ
     stage("$(tag): decode")

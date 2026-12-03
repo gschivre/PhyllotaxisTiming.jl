@@ -30,7 +30,7 @@ function corrected_angles end
     TorsionPrior(mt = 0.0, st = 2.0, νt = 4.0, τt = 1.0)
 
 Hyperprior of the twist population `ω_s ~ N(m_ω, s_ω²)`, in degrees per unit of the coordinate `torsion_x` (°/mm with
-internode lengths): `m_ω ~ N(mt, st²)`, `s_ω ~ half-t(νt, τt)`. The default, that of `PhyllotaxisModelAD` with internode lengths, puts the
+internode lengths): `m_ω ~ N(mt, st²)`, `s_ω ~ half-t(νt, τt)`. The default, that of `PhyllotaxisModel` with internode lengths, puts the
 mean twist within about ±4°/mm (two sd) and the spread between stems below 2.1°/mm with probability 0.9 (median 0.74):
 wide for Arabidopsis inflorescences, which twist by about 1°/mm. An informative prior on the mean twist is a small
 st. For rates per organ (`torsion_x = :position`), see `default_torsion_prior`.
@@ -119,16 +119,24 @@ struct TorsionNodes
 end
 
 """
-    stem_nodes(f, step; scan = -25:0.5:25, Δ = 8.0, maxmodes = 4, nnodes = 9, inflate = 1.25)
+    stem_nodes(f, step; scan = -25:0.5:25, Δ = 8.0, maxmodes = 4, nnodes = 9, inflate = 1.25, margin = 3.0)
 
 Nodes of one stem from its log-likelihood f(ω): scan (degrees per mean step `step`), local maxima within Δ log-units of
 the best (at most `maxmodes`), each refined by golden section, with sd from the curvature (× `inflate`); `nnodes`
 Gauss–Hermite nodes per mode. Returns (ω, logw, modes) for `TorsionNodes`.
+
+Only the scan maxima within Δ + `margin` of the best scan value are refined: a peak between two scan points can rise
+above its scan value by (h / 2)² / (2 sd²) for a scan step h, which `margin` = 3 covers down to peaks of sd 0.1 per step.
 """
-function stem_nodes(f, step::Real; scan = -25.0:0.5:25.0, Δ::Real = 8.0, maxmodes::Int = 4, nnodes::Int = 9, inflate::Real = 1.25)
+function stem_nodes(
+        f, step::Real; scan = -25.0:0.5:25.0, Δ::Real = 8.0, maxmodes::Int = 4, nnodes::Int = 9, inflate::Real = 1.25,
+        margin::Real = 3.0
+    )
     g(t) = f(t / step)
     v = [g(t) for t in scan]
     cand = [i for i in eachindex(v) if (i == 1 || v[i] ≥ v[i - 1]) && (i == length(v) || v[i] ≥ v[i + 1])]
+    vmax = maximum(v)
+    filter!(i -> v[i] ≥ vmax - Δ - margin, cand)
     sort!(cand; by = i -> -v[i])
     modes = NTuple{3, Float64}[]
     for i in cand[1:min(end, 2 * maxmodes)]

@@ -9,16 +9,10 @@
 # log-likelihoods at given parameters
 #################################################################################################################
 
-# the twist nodes to integrate with: nothing for a model without twist, else those of the fit (or of the model, for
-# parameters given as a vector)
-_nodes(m, nodes) = nodes
-function _nodes(m)
-    _has_twist(m) || return nothing
-    nodes = m.nodes[]
-    nodes === nothing && throw(ArgumentError("the twist quadrature nodes are placed by fit_map: fit the model first"))
-    return nodes
-end
+# the twist nodes to integrate with: those of a fit (nothing without twist); a model alone has none, so a twist model
+# needs its fit (or fixed rates), `what` naming the function in the error
 _nodes(fit::PhyllotaxisFit) = (fit.twist === nothing ? nothing : fit.twist.nodes)
+_model_nodes(m, what) = (_has_twist(m) ? _need_fit(what) : nothing)
 
 # log-likelihood of stem s at u: with nodes, the twist rate integrated out; ω given: at that fixed rate
 function _stem_value(m, p, u, s, nodes, fws, ω)
@@ -34,26 +28,33 @@ end
 
 """
     stem_loglik(fit)
+    stem_loglik(fit, u, s)
     stem_loglik(model, u, s; ω)
 
 Log-likelihood of each stem at a fit (priors excluded, twist rate integrated out), or of stem s alone at the
-unconstrained parameters u: with a twist, integrated over the model's quadrature nodes (placed by `fit_map`), or at a
-fixed rate ω (degrees per unit of the coordinate) if given.
+unconstrained parameters u: from a fit, the twist rate integrated over the fit's quadrature nodes (u: `[model
+parameters; m_ω; log s_ω]`, as `fit.u`); from a model, at a fixed rate ω (degrees per unit of the coordinate), which a
+model with a twist needs (it has no nodes of its own).
 """
 stem_loglik(fit::PhyllotaxisFit) = fit.stem_loglik
+stem_loglik(fit::PhyllotaxisFit, u::AbstractVector, s::Int) = _stem_loglik(fit.model, u, s, _nodes(fit), nothing)
 function stem_loglik(m, u::AbstractVector, s::Int; ω::Union{Nothing, Real} = nothing)
+    return _stem_loglik(m, u, s, (ω === nothing ? _model_nodes(m, "stem_loglik") : nothing), ω)
+end
+function _stem_loglik(m, u, s, nodes, ω)
     uf = map(Float64, u)
-    nodes = (ω === nothing ? _nodes(m) : nothing)
     return _with_workspace((_, fws) -> _stem_value(m, stem_params(m, uf), uf, s, nodes, fws, ω), m.pool, m, s)
 end
 
 """
+    angle_loglikelihood(fit, u)
     angle_loglikelihood(model, u)
 
-Total log-likelihood (priors excluded) at the unconstrained parameters u, the twist rates integrated out over the
-model's quadrature nodes (placed by `fit_map`). At a fit: `loglikelihood(fit)`.
+Total log-likelihood (priors excluded) at the unconstrained parameters u: from a fit, the twist rates integrated out
+over the fit's quadrature nodes; from a model, without twist only. At the fit itself: `loglikelihood(fit)`.
 """
-angle_loglikelihood(m, u::AbstractVector) = sum(_stem_values(m, u, _nodes(m)))
+angle_loglikelihood(fit::PhyllotaxisFit, u::AbstractVector) = sum(_stem_values(fit.model, u, _nodes(fit)))
+angle_loglikelihood(m, u::AbstractVector) = sum(_stem_values(m, u, _model_nodes(m, "angle_loglikelihood")))
 
 #################################################################################################################
 # decoding: the organ order of each stem
@@ -87,7 +88,7 @@ _refresh_cosines!(fws::StemWorkspace, st) = _fill_cosines!(fws, st.grid, st.y, s
 struct FixedRates
     ω::Vector{Float64}
 end
-_rule(m, ω::Nothing) = _nodes(m)
+_rule(m, ω::Nothing) = _model_nodes(m, "decoding from parameters")
 function _rule(m, ω::AbstractVector)
     length(ω) == length(m.data) || throw(DimensionMismatch("ω: one twist rate per stem"))
     return FixedRates(collect(Float64, ω))
@@ -101,16 +102,20 @@ end
 
 """
     order_posterior(fit; nsamples = 0, rng, prune = 1e-8)
+    order_posterior(fit, u; nsamples = 0, rng, prune = 1e-8)
     order_posterior(model, u; ω, nsamples = 0, rng, prune = 1e-8)
 
 Exact posterior of the organ order of each stem, summed over the nuisance grid (ϕ, o, ψ, κ node) and the twist rate
 (its quadrature nodes, weighted by the fitted population law). Per stem: (; ρ, samples, `ω_mean`, `ω_sd`), with
 ρ[i, d + k + 1] = P(σ[i] = i + d | angles) (the organ observed at position i is canonical organ i + d) and `nsamples`
 exact draws of σ (a nuisance state drawn from its posterior, then σ by forward filtering, backward sampling).
-States of posterior weight below `prune` are skipped (their mass is renormalised away). Given parameters u, `ω` (one rate per stem, degrees per unit of the
-coordinate) fixes each stem's twist instead of integrating it.
+States of posterior weight below `prune` are skipped (their mass is renormalised away). From a fit and other
+parameters u (`[model parameters; m_ω; log s_ω]`, as `fit.u`), the rates are integrated over the fit's quadrature
+nodes; from a model and parameters u, `ω` (one rate per stem, degrees per unit of the coordinate) fixes each stem's
+twist, which a model with a twist needs (it has no nodes of its own).
 """
 order_posterior(fit::PhyllotaxisFit; kw...) = _order_posterior(fit.model, fit.u, _nodes(fit); kw...)
+order_posterior(fit::PhyllotaxisFit, u::AbstractVector; kw...) = _order_posterior(fit.model, u, _nodes(fit); kw...)
 order_posterior(m, u::AbstractVector; ω = nothing, kw...) = _order_posterior(m, u, _rule(m, ω); kw...)
 function _order_posterior(m, u, nodes; nsamples::Int = 0, rng::AbstractRNG = Random.default_rng(), prune::Real = 1.0e-8)
     k = m.k
@@ -185,14 +190,19 @@ end
 
 """
     spiral_posterior(fit)
+    spiral_posterior(fit, u)
     spiral_posterior(model, u; ω)
 
 Posterior of the spiral of each stem, summed over the order, ϕ, κ and the twist rate: one (; `p_angle`, `p_ccw`) per
 stem, the posterior probability of each canonical angle of the prior (a tuple, in the order of its `angles`: by
-default (golden, Lucas)) and P(o = +1 | angles) (o = +1: the site angles increase, a counter-clockwise spiral). Only forward passes (cheaper than `order_posterior`). Given parameters u, `ω` (one rate per stem, degrees per unit of the
-coordinate) fixes each stem's twist instead of integrating it.
+default (golden, Lucas)) and P(o = +1 | angles) (o = +1: the site angles increase, a counter-clockwise spiral). Only
+forward passes (cheaper than `order_posterior`). From a fit and other parameters u (`[model parameters; m_ω; log s_ω]`,
+as `fit.u`), the rates are integrated over the fit's quadrature nodes; from a model and parameters u, `ω` (one rate per
+stem, degrees per unit of the coordinate) fixes each stem's twist, which a model with a twist needs (it has no nodes of
+its own).
 """
 spiral_posterior(fit::PhyllotaxisFit) = _spiral_posterior(fit.model, fit.u, _nodes(fit))
+spiral_posterior(fit::PhyllotaxisFit, u::AbstractVector) = _spiral_posterior(fit.model, u, _nodes(fit))
 spiral_posterior(m, u::AbstractVector; ω = nothing) = _spiral_posterior(m, u, _rule(m, ω))
 function _spiral_posterior(m, u, nodes)
     uf = map(Float64, u)
@@ -216,16 +226,20 @@ end
 
 """
     decode_orders(fit; full = false, refine = true)
+    decode_orders(fit, u; full = false, refine = true)
     decode_orders(model, u; ω, full = false, refine = true)
 
 Most likely organ order of each stem: the joint maximum a posteriori of (σ, ϕ, o, ψ, κ node, twist rate). With a
 twist, the rate is decoded with the order (prior: the fitted population law `N(m_ω, s_ω²)`): the best quadrature node,
 refined by golden section within the sd of its mode (`refine`), since a different twist can change the order.
 Returns the vector of orders σ (σ[i] = canonical index of the organ at position i), or with `full = true` one
-NamedTuple per stem (; σ, ω, ϕ, o, ψ, κ, score). Given parameters u, `ω` (one rate per stem, degrees per unit of the
-coordinate) fixes each stem's twist instead of integrating it.
+NamedTuple per stem (; σ, ω, ϕ, o, ψ, κ, score). From a fit and other parameters u (`[model parameters; m_ω; log
+s_ω]`, as `fit.u`), the rates are integrated over the fit's quadrature nodes; from a model and parameters u, `ω` (one
+rate per stem, degrees per unit of the coordinate) fixes each stem's twist, which a model with a twist needs (it has no
+nodes of its own).
 """
 decode_orders(fit::PhyllotaxisFit; kw...) = _decode_orders(fit.model, fit.u, _nodes(fit); kw...)
+decode_orders(fit::PhyllotaxisFit, u::AbstractVector; kw...) = _decode_orders(fit.model, u, _nodes(fit); kw...)
 decode_orders(m, u::AbstractVector; ω = nothing, kw...) = _decode_orders(m, u, _rule(m, ω); kw...)
 function _decode_orders(m, u, nodes; full::Bool = false, refine::Bool = true)
     uf = map(Float64, u)

@@ -61,7 +61,7 @@ angles = simulate_stems(law; plants = 60, organs = 45, x, logμκ = 1.8, torsion
     rng = Xoshiro(1)).angles
 
 # 1. reconstruct the orders (the twist of each stem is integrated out, along the stem length x)
-m = PhyllotaxisModelAD(angles; torsion_x = x)      # default priors: PhyllotaxisPrior() and TorsionPrior()
+m = PhyllotaxisModel(angles; torsion_x = x)      # default priors: PhyllotaxisPrior() and TorsionPrior()
 r = fit_map(m)                                     # prints its convergence checks and parameter table
 dec = decode_orders(r; full = true)                # the most probable order of each stem, with its twist and spiral
 post = order_posterior(r; nsamples = 200)          # the full posterior of the order: probabilities and samples

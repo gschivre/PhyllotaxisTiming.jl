@@ -78,7 +78,7 @@ const IA_REF = (256, 64) # ϕ × κ nodes of the reference
 # per-stem log-likelihoods of the running example on a ϕ × κ grid, at the fitted parameters with σκ replaced
 function grid_logliks(nϕ, nκ, σκ, fit)
     x, sim, _ = example_data()
-    m = PhyllotaxisModelAD(sim.angles; torsion = EX_TPRIOR, torsion_x = x, ngrid_ϕ = nϕ, ngrid_κ = nκ)
+    m = PhyllotaxisModel(sim.angles; torsion = EX_TPRIOR, torsion_x = x, ngrid_ϕ = nϕ, ngrid_κ = nκ)
     u = unconstrained(m, fit.θ; σκ = σκ === :fitted ? fit.θ.σκ : σκ)
     return Float64.(per_stem(s -> stem_loglik(m, u, s; ω = fit.ω[s]), length(sim.angles), "$(nϕ)ϕ × $(nκ)κ, σκ $σκ"))
 end

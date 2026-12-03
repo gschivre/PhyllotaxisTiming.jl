@@ -34,7 +34,7 @@ function workflow_group(law, seed)
         law; plants = W_STEMS, organs = W_ORGANS, x, logμκ = 1.85, σκ = 0.15, torsion_mean = 1.0, torsion_sd = 0.7, rng
     )
     wstage("seed $(seed): fitting the propensity model")
-    m = PhyllotaxisModelAD(sim.angles; torsion = W_TPRIOR, torsion_x = x)
+    m = PhyllotaxisModel(sim.angles; torsion = W_TPRIOR, torsion_x = x)
     r = fit_map(m)
     wstage("seed $(seed): decoding")
     dec = decode_orders(r; full = true)

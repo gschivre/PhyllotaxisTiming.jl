@@ -23,7 +23,7 @@ the 40 stems of 35 organs of the **running example**, whose delays have a Gaussi
 using PhyllotaxisTiming
 
 # angles: one vector of azimuths per stem (radians, bottom to top); x: the stem length (mm) below each organ
-m = PhyllotaxisModelAD(angles; torsion_x = x)       # the default priors (see "The priors")
+m = PhyllotaxisModel(angles; torsion_x = x)       # the default priors (see "The priors")
 r = fit_map(m)
 smp = order_samples(order_posterior(r; nsamples = 200), r.θ.η)
 

@@ -145,7 +145,7 @@ function pl_checks(; β = 0.4)
     rng = Xoshiro(7)
     y = mod2pi.(deg2rad(137.5) .* (0:29) .+ 0.3 .* randn(rng, 30))
     ngrid_ϕ, ngrid_κ = 8, 4
-    mm = PhyllotaxisModelAD([y]; ngrid_ϕ, ngrid_κ, outlier = false, torsion = nothing)
+    mm = PhyllotaxisModel([y]; ngrid_ϕ, ngrid_κ, outlier = false, torsion = nothing)
     k, grid = mm.k, mm.grid
     η = full_eta(mm, constrained_parameters(mm, prior_mean_parameters(mm)))
     fws = AL.StemWorkspace(Float64, PermutationGraph(k), 30, ngrid_ϕ, ngrid_κ; logspace = true)
@@ -177,7 +177,7 @@ function run_plackett_luce(; β = 0.34, βs = 0.2:0.04:0.6, seed = 5001, nsample
     x = stem_coordinates(rng)
     orders = [pl_order(rng, NORGANS, GumbelDelay(β)) for _ in 1:NSTEMS]
     sims = [AL._simulate_angles(rng, σ, x[s]; KAPPA..., α = 0.95, outlier = 0.0, torsion_mean = TWIST.mean, torsion_sd = TWIST.sd) for (s, σ) in enumerate(orders)]
-    m = PhyllotaxisModelAD([z.y for z in sims]; torsion = TPRIOR, torsion_x = x)
+    m = PhyllotaxisModel([z.y for z in sims]; torsion = TPRIOR, torsion_x = x)
     r = fit_map(m)
     θ = r.θ
     stage("PL $(key): exact log p(y | A)")

@@ -12,7 +12,7 @@ const Lucas_angle = π * (1 - inv(sqrt(5)))
 """
     fit_map(model; kwargs...)
 
-MAP estimate of a model by Newton's method with trust region. Method: `fit_map(::PhyllotaxisModelAD)`, which returns a
+MAP estimate of a model by Newton's method with trust region. Method: `fit_map(::PhyllotaxisModel)`, which returns a
 `PhyllotaxisFit`.
 """
 function fit_map end

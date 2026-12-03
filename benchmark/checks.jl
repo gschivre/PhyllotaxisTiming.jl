@@ -17,10 +17,13 @@ function dispatches(r)
     return unique(out)
 end
 
-# the twist model with its nodes (placed by a fit at coarse settings)
-fit_map(MT; recenter = 0, nodes_kw = (; nnodes = 3))
-const NODES = MT.nodes[]
+# the twist model with the nodes of a fit at coarse settings
+const NODES = fit_map(MT; recenter = 0, nodes_kw = (; nnodes = 3)).twist.nodes
 const VT = vcat(prior_mean_parameters(MT)[1:AL.nmodel(MT)], 1.0, 0.0)
+# gradient caches filled at the points of the checks (a Hessian call after a gradient call, as in the Newton fits)
+const CB, CT = PF.GradientCache(), PF.GradientCache()
+AL.angle_vgh(MB, UB, nothing, 1; cache = CB)
+AL.twist_vgh(MT, NODES, VT, 1; cache = CT)
 
 jet = (;
     value = dispatches(JET.@report_opt target_modules = (PF,) AL.angle_vgh(MB, UB, nothing, 0)),
@@ -28,6 +31,8 @@ jet = (;
     hessian = dispatches(JET.@report_opt target_modules = (PF,) AL.angle_vgh(MB, UB, nothing, 2)),
     twist_gradient = dispatches(JET.@report_opt target_modules = (PF,) AL.twist_vgh(MT, NODES, VT, 1)),
     twist_hessian = dispatches(JET.@report_opt target_modules = (PF,) AL.twist_vgh(MT, NODES, VT, 2)),
+    hessian_cached = dispatches(JET.@report_opt target_modules = (PF,) AL.angle_vgh(MB, UB, nothing, 2; cache = CB)),
+    twist_hessian_cached = dispatches(JET.@report_opt target_modules = (PF,) AL.twist_vgh(MT, NODES, VT, 2; cache = CT)),
 )
 for (k, v) in pairs(jet)
     println("JET $(k): $(length(v)) runtime dispatch site(s)")

@@ -56,7 +56,7 @@ function run_breaks_validation(; groups = (("WT", 0.0, 71), ("mutant", 0.02, 72)
     for (g, πb, seed) in groups
         haskey(res, g) && continue
         st = vb_stems(πb; seed)
-        r = fit_map(PhyllotaxisModelAD(st.angles; torsion = VB_TPRIOR, torsion_x = st.x))
+        r = fit_map(PhyllotaxisModel(st.angles; torsion = VB_TPRIOR, torsion_x = st.x))
         dec = decode_orders(r)
         br = spiral_breaks(r)
         res[g] = (;

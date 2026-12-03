@@ -172,7 +172,7 @@ Stems drawn from the prior, for a prior predictive check: the parameters are dra
 (costs η, precision law `log μκ`, `σκ`, stick-breaking α, outlier probability `π_o` with `outlier = true`, twist law
 `m_ω`, `s_ω`), then `plants` stems are drawn with them as by `simulate_stems(η; ...)`. Calling it many times shows
 what the priors say before any data, e.g. the divergence angles (`divergence_angles`) and the overtaking profile of
-the true orders. `x`, the twist coordinate, as in `PhyllotaxisModelAD`: the length of stem below each organ (mm),
+the true orders. `x`, the twist coordinate, as in `PhyllotaxisModel`: the length of stem below each organ (mm),
 `:position`, or omitted with `torsion = nothing`. Returns the result of `simulate_stems(η; ...)` with the parameters
 drawn, `θ = (; η, logμκ, σκ, α, outlier, m_ω, s_ω)` (η: the k costs η_1..η_k).
 """
@@ -182,7 +182,7 @@ function simulate_stems(
     )
     ns = organs isa Integer ? fill(organs, plants) : collect(organs)
     xs = _torsion_coordinates([1:n for n in ns], torsion, x)
-    η = rand(rng, LogNormalSoftPlus(collect(prior.μΔ), collect(prior.σΔ)))
+    η = rand(rng, LogNormalSoftPlus(collect(Float64, prior.μΔ), collect(Float64, prior.σΔ)))
     logμκ = rand(rng, Normal(prior.mκ, prior.sκ))
     σκ = rand(rng, _halft(prior.νκ, prior.τκ))
     α = map((a, b) -> rand(rng, Beta(a, b)), prior.aα, prior.bα)

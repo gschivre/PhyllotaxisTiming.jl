@@ -113,12 +113,13 @@ The propensity model reconstructs the orders well, but its parameters only descr
 says that displacements by two are rare, not why: whether they come from an organ initiated late or early, or how the
 displacements of neighbours go together. That needs a mechanism, the subject of [§5](timing.md).
 
-**Code.** `PhyllotaxisModelAD(angles, PhyllotaxisPrior(); torsion_x, torsion = TorsionPrior(), outlier = true)`
+**Code.** `PhyllotaxisModel(angles, PhyllotaxisPrior(); torsion_x, torsion = TorsionPrior(), outlier = true)`
 (`torsion_x`: the stem length below each organ, or `:position`; `torsion = nothing`: no twist), `fit_map` (the one fitting function: it follows the model's options and returns a
 `PhyllotaxisFit`, whose display shows its checks; `fit_diagnostics`, `coef`, `coeftable`, `vcov`, `stderror`,
 `loglikelihood`), `constrained_parameters` (η is the full vector of ``2k + 1`` costs), `unconstrained_parameters`,
 `prior_mean_parameters`, `full_eta`; post-processing: `estimate_displacement_frequencies`,
 `estimate_permutation_frequencies`, `displacement_probability`; simulation: `simulate_stems(η; ...)`,
-`sample_prior`. LogDensityProblems: `logdensity(model, θ)` (constrained) and `TransformedLogDensityProblem(model)`
-(unconstrained, with its gradient) are the log posterior that `fit_map` maximises, the twist hyperparameters included
-(with a twist, over the quadrature nodes of the last fit).
+`sample_prior`. LogDensityProblems: `TransformedLogDensityProblem(fit)` (unconstrained, with its gradient) is the log
+posterior that `fit_map` maximised, the twist hyperparameters included, each stem's rate integrated over the fit's
+quadrature nodes; without twist, `TransformedLogDensityProblem(model)` and `logdensity(model, θ)` (constrained) need
+no fit.

@@ -13,7 +13,7 @@ order:
 | `Torsion.jl`          | stem twist: coordinates, prior, per-stem rate scan, adaptive quadrature, Newton MAP       |
 | `AngleLikelihood.jl`  | the angle likelihood, its analytic gradient and Hessian, the twist integrated out         |
 | `PropensityPriors.jl` | log-normal softplus prior on free log-propensities η and its bijectors                    |
-| `PropensityModel.jl`  | the propensity model `PhyllotaxisModelAD`: parameters, priors, log density                |
+| `PropensityModel.jl`  | the propensity model `PhyllotaxisModel`: parameters, priors, log density                  |
 | `Fitting.jl`          | `fit_map`, Newton and the twist schedule; `PhyllotaxisFit`, its accessors and diagnostics |
 | `Decoding.jl`         | per-stem log-likelihoods, corrected angles, organ orders (MAP, posterior, spiral)         |
 | `CommitmentTiming.jl` | commitment delay laws, exact order likelihood, re-weighting of the posterior orders       |
@@ -52,7 +52,7 @@ include("Simulation.jl")
 include("Plastochron.jl")
 
 # the propensity model: data, prior, fit and its result
-export PhyllotaxisModelAD, PhyllotaxisPrior, TorsionPrior, default_torsion_prior, torsion_coordinate, fit_map, PhyllotaxisFit, fit_diagnostics,
+export PhyllotaxisModel, PhyllotaxisPrior, TorsionPrior, default_torsion_prior, torsion_coordinate, fit_map, PhyllotaxisFit, fit_diagnostics,
     coef, coefnames, vcov, stderror, coeftable, loglikelihood, dof, nobs
 # parameters and prior
 export constrained_parameters, unconstrained_parameters, prior_mean_parameters, prior_mean, rand_priorparameters,
@@ -77,10 +77,13 @@ export flowering_rate, flowering_cumulative, fit_flowering, plastochron_by_rank,
 @static if VERSION >= v"1.11"
     eval(
         Meta.parse(
-            "public Permanents, StemWorkspace, stem_loglik!, angle_vgh, twist_vgh, TorsionNodes, stem_nodes, " *
+            "public Permanents, StemWorkspace, stem_loglik!, angle_vgh, twist_vgh, GradientCache, TorsionNodes, stem_nodes, " *
                 "scan_rate, golden_section_max, newton_map, logbesseli, besseliratio, marginal_quantiles"
         )
     )
 end
+
+# the name of the model before v0.7.0 (deprecated)
+Base.@deprecate_binding PhyllotaxisModelAD PhyllotaxisModel
 
 end # module PhyllotaxisTiming

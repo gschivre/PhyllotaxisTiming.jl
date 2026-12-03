@@ -5,8 +5,8 @@ twists by tens of degrees per mm, a precision of a few degrees) and leave the re
 each default means, how to change it, and how to check a prior before fitting, by drawing stems from it.
 
 ```julia
-m = PhyllotaxisModelAD(angles; torsion_x = x)   # the same as:
-m = PhyllotaxisModelAD(angles, PhyllotaxisPrior(); torsion_x = x, torsion = TorsionPrior())
+m = PhyllotaxisModel(angles; torsion_x = x)   # the same as:
+m = PhyllotaxisModel(angles, PhyllotaxisPrior(); torsion_x = x, torsion = TorsionPrior())
 ```
 
 ## The twist needs the length of the stem
@@ -148,7 +148,7 @@ prior = PhyllotaxisPrior(; aπ = 2, bπ = 18)
 # a prior from a previous experiment on the mean twist: 1.0 ± 0.3 °/mm
 torsion = TorsionPrior(; mt = 1.0, st = 0.3)
 
-m = PhyllotaxisModelAD(angles, prior; torsion_x = x, torsion)
+m = PhyllotaxisModel(angles, prior; torsion_x = x, torsion)
 ```
 
 The band and the costs go together: a band of ``k = 5`` needs five gaps (`μΔ, σΔ = η_prior(means, variances)`, with

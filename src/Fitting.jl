@@ -10,17 +10,23 @@
 # the MAP: Newton and the fitting schedule
 #################################################################################################################
 
+"one Newton fit of the schedule of `fit_map`: its stage, number of iterations, and whether it converged"
+const FitStage = @NamedTuple{stage::Symbol, iterations::Int, converged::Bool}
+_stage(name::Symbol, nf) = FitStage((name, Optim.iterations(nf.result), Optim.converged(nf.result)))
+
 """
     PhyllotaxisFit
 
-The result of `fit_map`: the MAP of a `PhyllotaxisModelAD` and what is needed to use and check it.
+The result of `fit_map`: the MAP of a `PhyllotaxisModel` and what is needed to use and check it.
 
 - `model`: the fitted model; `u`: the MAP in the unconstrained space (`[model parameters; m_ω; log s_ω]` with a twist);
   `θ`: the same as a NamedTuple of natural parameters (`constrained_parameters`).
 - `H`: Hessian of the log posterior in u at the MAP (`-inv(H)`: the Laplace covariance of u);
   `logposterior`, `loglik` (the log-likelihood, priors excluded, twist rates integrated out) and `stem_loglik` (its
   terms, one per stem), `gradient` (of the log posterior in u at the MAP).
-- `converged`, `iterations`, `result` (the Optim result).
+- `stages`: the Newton fits of the schedule, in order, each (; stage, iterations, converged): `:fit` without twist;
+  with a twist `:no_twist`, `:fixed_rates`, then `:integrated` (once, plus once per recentring). `iterations`: their
+  total; `converged`: whether every one converged; `result`: the Optim result of the last.
 - `twist`: `nothing` without twist; otherwise per stem the most probable rate `ω` (the centre of its heaviest mode),
   the posterior mean and sd of the rate (`ω_mean`, `ω_sd`, aliases included), the posterior mass of the heaviest
   mode (`mode_mass`), and the quadrature `nodes`.
@@ -40,13 +46,14 @@ struct PhyllotaxisFit{M, Θ <: NamedTuple, W, R}
     gradient::Vector{Float64}
     converged::Bool
     iterations::Int
+    stages::Vector{FitStage}
     twist::W
     result::R
 end
-function PhyllotaxisFit(m, nf, stem_ll::Vector{Float64}, twist)
+function PhyllotaxisFit(m, nf, stem_ll::Vector{Float64}, twist, stages::Vector{FitStage})
     return PhyllotaxisFit(
-        m, nf.v, constrained_parameters(m, nf.v), nf.H, nf.l, sum(stem_ll), stem_ll, nf.g, Optim.converged(nf.result),
-        Optim.iterations(nf.result), twist, nf.result
+        m, nf.v, constrained_parameters(m, nf.v), nf.H, nf.l, sum(stem_ll), stem_ll, nf.g, all(st -> st.converged, stages),
+        sum(st -> st.iterations, stages), stages, twist, nf.result
     )
 end
 
@@ -99,7 +106,10 @@ function newton_map(vgh, v0::AbstractVector; options = map_options())
     return (; v, l = last_l, g = last_g, H = last_H, result = res)
 end
 
-_fixed_fit(m, ωs, u0, options) = newton_map((u, order) -> angle_vgh(m, u, ωs, order), u0; options)
+function _fixed_fit(m, ωs, u0, options)
+    cache = GradientCache()
+    return newton_map((u, order) -> angle_vgh(m, u, ωs, order; cache), u0; options)
+end
 
 # quadrature nodes of every stem's twist rate at the model parameters u
 function _place_nodes(m, u; kw...)
@@ -113,23 +123,30 @@ end
 # the MAP of a model without twist
 function _fit_no_twist(m, u0, options)
     nf = _fixed_fit(m, nothing, u0, options)
-    return PhyllotaxisFit(m, nf, _stem_values(m, nf.v, nothing), nothing)
+    return PhyllotaxisFit(m, nf, _stem_values(m, nf.v, nothing), nothing, [_stage(:fit, nf)])
 end
 
 # the MAP with the twist rates integrated out: fit without twist; nodes; fit with each rate at its best mode; nodes;
 # integrated fit (Newton on `twist_vgh`); `recenter` times: nodes at the new fit and refit. The nodes of the fit are kept
-# in the model (its log density is then the objective of the fit).
+# in the fit (`fit.twist.nodes`).
 function _fit_twist(m, u0, options, recenter::Int, nodes_kw)
     G = nmodel(m)
-    u = _fixed_fit(m, nothing, u0[1:G], options).v
-    nodes = _place_nodes(m, u; nodes_kw...)
+    nf = _fixed_fit(m, nothing, u0[1:G], options)
+    stages = [_stage(:no_twist, nf)]
+    nodes = _place_nodes(m, nf.v; nodes_kw...)
     ωs = [first(md)[1] for md in nodes.modes] # best mode of each stem
-    u = _fixed_fit(m, ωs, u, options).v
+    nf = _fixed_fit(m, ωs, nf.v, options)
+    push!(stages, _stage(:fixed_rates, nf))
+    u = nf.v
     nodes = _place_nodes(m, u; nodes_kw...)
     v0 = (length(u0) == G + 2 ? vcat(u, u0[(G + 1):end]) : vcat(u, mean(ωs), log(length(ωs) > 1 ? max(std(ωs), 0.1) : 0.1)))
     nf = nothing
     for r in 0:recenter
-        nf = newton_map((v, order) -> twist_vgh(m, nodes, v, order), v0; options)
+        cache = GradientCache() # (one per fit: it belongs to the nodes)
+        nf = let nodes = nodes # (not the variable the loop reassigns: no box in the closure)
+            newton_map((v, order) -> twist_vgh(m, nodes, v, order; cache), v0; options)
+        end
+        push!(stages, _stage(:integrated, nf))
         v0 = nf.v
         r < recenter && (nodes = _place_nodes(m, nf.v[1:G]; nodes_kw...))
     end
@@ -137,12 +154,11 @@ function _fit_twist(m, u0, options, recenter::Int, nodes_kw)
     p = stem_params(m, v[1:G])
     terms = _per_stem((s, fws) -> _node_terms(m, p, v, s, nodes, fws), m, Float64, Vector{Float64})
     post = [node_posterior(nodes.ω[s], a, nodes.modes[s]) for (s, a) in enumerate(terms)]
-    m.nodes[] = nodes
     twist = (;
         ω = getindex.(post, 3), ω_mean = getindex.(post, 1), ω_sd = getindex.(post, 2), mode_mass = getindex.(post, 4),
         nodes,
     )
-    return PhyllotaxisFit(m, nf, map(logsumexp, terms), twist)
+    return PhyllotaxisFit(m, nf, map(logsumexp, terms), twist, stages)
 end
 
 #################################################################################################################
@@ -154,7 +170,7 @@ end
 
 MAP of the propensity model by Newton trust region in the unconstrained space, with the analytic gradient and the
 Hessian from one dual pass over it. Dispatches on the model: with or without outlier angles, with or without a twist
-(`PhyllotaxisModelAD(...; torsion)`). Returns a `PhyllotaxisFit`.
+(`PhyllotaxisModel(...; torsion)`). Returns a `PhyllotaxisFit`.
 
 Without twist: one Newton fit from `u0` (the prior mean by default). With a twist, each stem's rate is integrated out
 by adaptive quadrature (nodes on the modes of the stem's own likelihood): 1. fit without twist; 2. nodes at that fit,
@@ -162,7 +178,8 @@ rates set to each stem's best mode; 3. fit with these rates fixed; 4. nodes at t
 objective in `[u; m_ω; log s_ω]`; then `recenter` times: nodes at the new fit and refit. `nodes_kw` are passed to the
 node placement (e.g. `(; nnodes = 9)`, nodes per mode; `scan`). `u0` has the model parameters only, or the twist
 hyperparameters too (a previous fit's `u`), which then start step 5; by default step 5 starts from the spread of the
-best modes. The nodes of the fit are stored in the model (its log density is then the objective of the fit).
+best modes. The nodes are kept in the fit (`fit.twist.nodes`): the functions that integrate the rates at other
+parameters take the fit (e.g. `TransformedLogDensityProblem(fit)`, `stem_loglik(fit, u, s)`).
 
 Convergence: each Newton fit stops when no component of the gradient of the log posterior (in the unconstrained
 space) exceeds `g_tol`, or after `iterations` steps (the fit is then reported as not converged). The default `g_tol`
@@ -171,7 +188,7 @@ usual data; lower it for data that determine the parameters very precisely. `opt
 both, for full control of the optimiser.
 """
 function fit_map(
-        model::PhyllotaxisModelAD; u0 = nothing, g_tol::Real = MAP_G_TOL, iterations::Integer = MAP_ITERATIONS,
+        model::PhyllotaxisModel; u0 = nothing, g_tol::Real = MAP_G_TOL, iterations::Integer = MAP_ITERATIONS,
         options = map_options(; g_tol, iterations), recenter::Int = 1, nodes_kw = (;)
     )
     G, D = nmodel(model), LogDensityProblems.dimension(model)
@@ -180,18 +197,19 @@ function fit_map(
     return _fit(model, u, options, recenter, nodes_kw)
 end
 fit_map(prob::TransformedLogDensityProblem; kw...) = fit_map(prob.model; kw...)
+TransformedLogDensityProblem(fit::PhyllotaxisFit) = TransformedLogDensityProblem(fit.model, _nodes(fit))
 
-_fit(m::PhyllotaxisModelAD{T, N, O, Nothing}, u0, options, recenter, nodes_kw) where {T, N, O} = _fit_no_twist(m, u0, options)
-_fit(m::PhyllotaxisModelAD{T, N, O, TorsionPrior}, u0, options, recenter, nodes_kw) where {T, N, O} =
+_fit(m::PhyllotaxisModel{T, N, O, Nothing}, u0, options, recenter, nodes_kw) where {T, N, O} = _fit_no_twist(m, u0, options)
+_fit(m::PhyllotaxisModel{T, N, O, TorsionPrior}, u0, options, recenter, nodes_kw) where {T, N, O} =
     _fit_twist(m, u0, options, recenter, nodes_kw)
 
 #################################################################################################################
 # the fit: accessors, diagnostics, show
 #################################################################################################################
 
-const _AnyFit = PhyllotaxisFit{<:PhyllotaxisModelAD}
+const _AnyFit = PhyllotaxisFit{<:PhyllotaxisModel}
 
-function _parnames(m::PhyllotaxisModelAD)
+function _parnames(m::PhyllotaxisModel)
     return vcat(
         ["η_$d" for d in 1:(m.k)], ["log μκ", "σκ"], (_nalpha(m) == 1 ? ["α"] : ["α_$i" for i in 1:_nalpha(m)]), (_has_outlier(m) ? ["π_o"] : String[]),
         (_has_twist(m) ? ["m_ω", "s_ω"] : String[])
@@ -255,7 +273,8 @@ end
 
 Checks of a `fit_map` result, as a NamedTuple:
 
-- `converged`, `iterations`, `gradnorm` (largest |∂ log posterior / ∂u| at the MAP);
+- `converged` (every Newton fit of the schedule), `iterations` (their total), `stages` (per fit: `fit.stages`),
+  `gradnorm` (largest |∂ log posterior / ∂u| at the MAP);
 - `hessian_posdef` (−H positive definite: the MAP is a strict maximum), `hessian_cond` (its condition number: large
   values flag a direction the data barely determine);
 - `logposterior`, `loglik`, `log_evidence` (Laplace approximation of the log marginal likelihood,
@@ -280,7 +299,7 @@ function fit_diagnostics(fit::_AnyFit; prior_ratio::Real = 0.9, mode_mass::Real 
     med = median(ll)
     mad = 1.4826 * median(abs.(ll .- med))
     out = (;
-        fit.converged, fit.iterations, gradnorm = maximum(abs, fit.gradient), hessian_posdef = pd,
+        fit.converged, fit.iterations, fit.stages, gradnorm = maximum(abs, fit.gradient), hessian_posdef = pd,
         hessian_cond = (pd ? maximum(ev) / minimum(ev) : Inf), fit.logposterior, fit.loglik, log_evidence,
         prior_dominated = coefnames(fit)[ratio .> prior_ratio], low_stems = findall(ll .< med - 3 * mad),
     )
@@ -290,6 +309,26 @@ function fit_diagnostics(fit::_AnyFit; prior_ratio::Real = 0.9, mode_mass::Real 
     return (; out..., twist_multimodal = findall(fit.twist.mode_mass .< mode_mass), twist_at_edge = at_edge)
 end
 _step(m, s) = (x = m.torsion_x[s]; x[end] / (length(x) - 1))
+
+# the Newton iterations of each stage: "7 Newton iterations", or "Newton iterations 7 (no twist) + 7 (fixed rates) +
+# 6 + 1 (twist integrated)", a stage that did not converge marked "NOT CONVERGED"
+const _STAGE_LABELS = Dict(:no_twist => "no twist", :fixed_rates => "fixed rates", :integrated => "twist integrated")
+_plural(n, word) = string(n, " ", word, n == 1 ? "" : "s")
+_stage_count(st) = string(st.iterations, st.converged ? "" : " NOT CONVERGED")
+function _stages_text(stages)
+    length(stages) == 1 && return _plural(only(stages).iterations, "Newton iteration")
+    parts = String[]
+    i = 1
+    while i ≤ length(stages)
+        j = i
+        while j < length(stages) && stages[j + 1].stage == stages[i].stage
+            j += 1
+        end
+        push!(parts, join(_stage_count.(stages[i:j]), " + ") * " (" * get(_STAGE_LABELS, stages[i].stage, string(stages[i].stage)) * ")")
+        i = j + 1
+    end
+    return "Newton iterations " * join(parts, " + ")
+end
 _stem_loglik_per_organ(fit) = stem_loglik(fit) ./ length.(fit.model.data)
 
 function Base.show(io::IO, fit::_AnyFit)
@@ -301,7 +340,7 @@ function Base.show(io::IO, ::MIME"text/plain", fit::_AnyFit)
     m = fit.model
     d = fit_diagnostics(fit)
     println(io, "PhyllotaxisFit (MAP) of the ", m)
-    @printf(io, "  %s after %d iterations, max |gradient| %.1e\n", d.converged ? "converged" : "NOT CONVERGED", d.iterations, d.gradnorm)
+    @printf(io, "  %s, %s, max |gradient| %.1e\n", d.converged ? "converged" : "NOT CONVERGED", _stages_text(fit.stages), d.gradnorm)
     if d.hessian_posdef
         @printf(io, "  -Hessian positive definite, condition number %.1e\n", d.hessian_cond)
     else

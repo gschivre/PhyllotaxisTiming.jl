@@ -16,7 +16,8 @@
 #
 # `fit_map(model)` (in `Fitting.jl`) is the one fitting function: it dispatches on the model (outliers or not, twist or
 # not) and returns a `PhyllotaxisFit`. The LogDensityProblems interface gives the same log posterior: `logdensity(model, θ)` in the
-# constrained space and `TransformedLogDensityProblem(model)` in u (with its analytic gradient).
+# constrained space and `TransformedLogDensityProblem(model)` in u (with its analytic gradient); with a twist, from a fit
+# (`TransformedLogDensityProblem(fit)`), whose quadrature nodes integrate the rates.
 
 # default gap prior: (μΔ, σΔ) of gaps with means (1.2, 1.4, 0.5, 0.5) and variances (0.41, 0.56, 0.16, 0.16), i.e.
 # log-normal sd 0.5, 0.5, 0.7, 0.7; calibrated on 116 wild-type stems fitted with the twist (manual, "The priors")
@@ -126,7 +127,7 @@ _dlogp_dalpha(α, i::Int, j::Int) = (i == j ? inv(α[i]) : (i < j ? -inv(1 - α[
 
 # Type parameters: T the angles, N the band k, O whether angles can be outliers (a Bool), P the twist prior
 # (`TorsionPrior`, or `Nothing` without twist): `fit_map` and the likelihood dispatch on them.
-struct PhyllotaxisModelAD{T, N, O, P <: Union{Nothing, TorsionPrior}, B, Gr <: NamedTuple}
+struct PhyllotaxisModel{T, N, O, P <: Union{Nothing, TorsionPrior}, B, Gr <: NamedTuple}
     data::Vector{Vector{T}} # absolute azimuths (radians), one vector per plant
     k::Int # permutation bandwidth = N
     ngrid_ϕ::Int
@@ -143,11 +144,10 @@ struct PhyllotaxisModelAD{T, N, O, P <: Union{Nothing, TorsionPrior}, B, Gr <: N
     pool::WorkspacePool{Float64} # Float64 workspaces, reused across evaluations
     dual_pools::Dict{DataType, Any} # the same for each dual type of the Hessian passes (guarded by pools_lock)
     pools_lock::ReentrantLock
-    nodes::Base.RefValue{Union{Nothing, TorsionNodes}} # twist quadrature nodes, placed by fit_map
 end
 
 """
-    PhyllotaxisModelAD(data, prior = PhyllotaxisPrior(); torsion_x, torsion = default_torsion_prior(torsion_x), outlier = true,
+    PhyllotaxisModel(data, prior = PhyllotaxisPrior(); torsion_x, torsion = default_torsion_prior(torsion_x), outlier = true,
         ngrid_ϕ = 32, ngrid_κ = 16, logspace = false)
 
 The propensity model of the stems `data` (one vector of absolute azimuths per stem, radians, bottom to top); its
@@ -167,7 +167,7 @@ band k is the length of the prior tuples. Every organ needs a finite angle: `NaN
   (`fit_map(fine; u0 = coarse_fit.u)`). `logspace`: always run the permanents in log-space (slower; the scaled pass
   falls back to it by itself when needed).
 """
-function PhyllotaxisModelAD(
+function PhyllotaxisModel(
         data::Vector{Vector{T}}, prior::PhyllotaxisPrior{N} = PhyllotaxisPrior(); ngrid_ϕ::Int = 32, ngrid_κ::Int = 16,
         logspace::Bool = false, outlier::Bool = true, torsion_x = nothing,
         torsion::Union{Nothing, TorsionPrior} = default_torsion_prior(torsion_x)
@@ -187,9 +187,9 @@ function PhyllotaxisModelAD(
         κ_logweights = log.(κ_weights), angles = prior.angles,
     )
     binv = Bijectors.inverse(_bijector(N, outlier, length(prior.aα)))
-    return PhyllotaxisModelAD{T, N, outlier, typeof(torsion), typeof(binv), typeof(grid)}(
+    return PhyllotaxisModel{T, N, outlier, typeof(torsion), typeof(binv), typeof(grid)}(
         data, N, ngrid_ϕ, ngrid_κ, grid, logspace, n_max, prior, outlier, torsion, tx, binv, PermutationGraph(N),
-        WorkspacePool{Float64}(), Dict{DataType, Any}(), ReentrantLock(), Ref{Union{Nothing, TorsionNodes}}(nothing)
+        WorkspacePool{Float64}(), Dict{DataType, Any}(), ReentrantLock()
     )
 end
 
@@ -212,18 +212,18 @@ function _torsion_coordinates(data, torsion, torsion_x)
     return [collect(Float64, x) for x in torsion_x]
 end
 
-function Base.show(io::IO, m::PhyllotaxisModelAD)
+function Base.show(io::IO, m::PhyllotaxisModel)
     S, n = length(m.data), sum(length, m.data)
-    print(io, "PhyllotaxisModelAD: band k = $(m.k), $(S) stems ($(n) organs), ")
+    print(io, "PhyllotaxisModel: band k = $(m.k), $(S) stems ($(n) organs), ")
     print(io, m.outlier ? "outlier angles" : "no outliers", ", ", _has_twist(m) ? "twist integrated out" : "no twist")
     return print(io, ", grid $(m.ngrid_ϕ) ϕ × $(m.ngrid_κ) κ")
 end
 
-_has_outlier(::PhyllotaxisModelAD{T, N, O}) where {T, N, O} = O
-_has_twist(::PhyllotaxisModelAD{T, N, O, P}) where {T, N, O, P} = P !== Nothing
+_has_outlier(::PhyllotaxisModel{T, N, O}) where {T, N, O} = O
+_has_twist(::PhyllotaxisModel{T, N, O, P}) where {T, N, O, P} = P !== Nothing
 # M, the number of stick-breaking α, from the grid's type
-_nalpha(::PhyllotaxisModelAD{T, N, O, P, B, Gr}) where {T, N, O, P, B, Gr} = fieldcount(fieldtype(Gr, :angles)) - 1
-nmodel(m::PhyllotaxisModelAD) = m.k + 2 + _nalpha(m) + _has_outlier(m)
+_nalpha(::PhyllotaxisModel{T, N, O, P, B, Gr}) where {T, N, O, P, B, Gr} = fieldcount(fieldtype(Gr, :angles)) - 1
+nmodel(m::PhyllotaxisModel) = m.k + 2 + _nalpha(m) + _has_outlier(m)
 
 # Stacked bijector of the model parameters, a tuple of bijectors (type-stable): softplus gaps for η, identity, log,
 # logit (each α_j, and π_o with outliers)
@@ -238,20 +238,20 @@ end
 _umodel(m, u::AbstractVector) = (G = nmodel(m); length(u) == G ? u : u[1:G])
 
 # flat constrained θ from u, and back: [model θ; m_ω; s_ω] with the twist (s_ω = exp(u[end]))
-function _constrained(m::PhyllotaxisModelAD, u::AbstractVector)
+function _constrained(m::PhyllotaxisModel, u::AbstractVector)
     θ = m.binv(_umodel(m, u))
     _has_twist(m) || return θ
     G = nmodel(m)
     return vcat(θ, u[G + 1], exp(u[G + 2]))
 end
-function _unconstrained(m::PhyllotaxisModelAD, θ::AbstractVector)
+function _unconstrained(m::PhyllotaxisModel, θ::AbstractVector)
     G = nmodel(m)
     length(θ) == LogDensityProblems.dimension(m) || throw(DimensionMismatch("θ: $(LogDensityProblems.dimension(m)) parameters"))
     u = Bijectors.inverse(m.binv)(θ[1:G])
     return _has_twist(m) ? vcat(u, θ[G + 1], log(θ[G + 2])) : u
 end
 
-function stem_params(m::PhyllotaxisModelAD, u::AbstractVector)
+function stem_params(m::PhyllotaxisModel, u::AbstractVector)
     k = m.k
     θ = m.binv(_umodel(m, u))
     M = _nalpha(m)
@@ -259,8 +259,8 @@ function stem_params(m::PhyllotaxisModelAD, u::AbstractVector)
     return (; η = full_eta(m, θ), logμκ = θ[k + 1], σκ = θ[k + 2], α, outlier = (_has_outlier(m) ? θ[k + 3 + M] : nothing))
 end
 # (the chunk size of ForwardDiff is chosen at run time: its result type is asserted)
-params_jacobian(m::PhyllotaxisModelAD, u::AbstractVector{T}) where {T} = ForwardDiff.jacobian(m.binv, _umodel(m, u))::Matrix{T}
-function accumulate_gradθ!(gθ::AbstractVector, m::PhyllotaxisModelAD, g::AbstractVector, wgt)
+params_jacobian(m::PhyllotaxisModel, u::AbstractVector{T}) where {T} = ForwardDiff.jacobian(m.binv, _umodel(m, u))::Matrix{T}
+function accumulate_gradθ!(gθ::AbstractVector, m::PhyllotaxisModel, g::AbstractVector, wgt)
     k, K = m.k, 2 * m.k + 1
     @inbounds for d in 1:k
         gθ[d] += wgt * (g[k + 1 + d] + g[k + 1 - d])
@@ -270,7 +270,7 @@ function accumulate_gradθ!(gθ::AbstractVector, m::PhyllotaxisModelAD, g::Abstr
     end
     return gθ
 end
-function model_logprior(m::PhyllotaxisModelAD, u::AbstractVector)
+function model_logprior(m::PhyllotaxisModel, u::AbstractVector)
     θ, lj = Bijectors.with_logabsdet_jacobian(m.binv, _umodel(m, u))
     return _logprior(m, θ) + lj
 end
@@ -280,8 +280,8 @@ end
 
 The 2k + 1 log-propensities `η[d + k + 1] = η_d` (`η_0 = 0`) from a parameter vector: `η_{±d} = θ[d]`.
 """
-full_eta(model::PhyllotaxisModelAD, θ::NamedTuple) = θ.η
-function full_eta(model::PhyllotaxisModelAD, θ::AbstractVector{T}) where {T}
+full_eta(model::PhyllotaxisModel, θ::NamedTuple) = θ.η
+function full_eta(model::PhyllotaxisModel, θ::AbstractVector{T}) where {T}
     k = model.k
     η = zeros(T, 2k + 1)
     for d in 1:k
@@ -295,7 +295,7 @@ end
 _eta_dist(model) = LogNormalSoftPlus(collect(model.prior.μΔ), collect(model.prior.σΔ))
 
 # priors of the other parameters, in the order of θ: log μκ, σκ, α_1..α_M (π_o with outliers; m_ω, s_ω with the twist)
-function _nuisance_dists(model::PhyllotaxisModelAD)
+function _nuisance_dists(model::PhyllotaxisModel)
     (; mκ, sκ, νκ, τκ, aα, bα, aπ, bπ) = model.prior
     # (M from the grid's concrete type: the model's prior field is abstract in M)
     d = (Normal(mκ, sκ), _halft(νκ, τκ), ntuple(i -> Beta(aα[i], bα[i]), Val(_nalpha(model)))...)
@@ -306,24 +306,24 @@ function _nuisance_dists(model::PhyllotaxisModelAD)
 end
 
 "prior mean in the constrained space"
-function prior_mean(model::PhyllotaxisModelAD)
+function prior_mean(model::PhyllotaxisModel)
     _mean(d) = (d isa Distributions.LocationScale ? _halft_mean(d.ρ.untruncated.ν, d.σ) : mean(d)) # half-t
     return vcat(mean(_eta_dist(model)), [_mean(d) for d in _nuisance_dists(model)])
 end
 
 "one parameter vector drawn from the prior"
-rand_priorparameters(model::PhyllotaxisModelAD; rng::AbstractRNG = Random.default_rng()) =
+rand_priorparameters(model::PhyllotaxisModel; rng::AbstractRNG = Random.default_rng()) =
     vcat(rand(rng, _eta_dist(model)), [rand(rng, d) for d in _nuisance_dists(model)])
 
 "prior (α/2, 1 − α/2) intervals of each parameter, dim × 2"
-function prior_CIs(model::PhyllotaxisModelAD; α = 0.05)
+function prior_CIs(model::PhyllotaxisModel; α = 0.05)
     dists = _nuisance_dists(model)
     ci(q) = vcat(marginal_quantiles(_eta_dist(model), q), [quantile(d, q) for d in dists])
     return hcat(ci(0.5 * α), ci(1 - 0.5 * α))
 end
 
 # prior sd of each parameter (η_d: the sum of d independent log-normal gaps); Inf for a half-t without variance
-function _prior_sds(model::PhyllotaxisModelAD)
+function _prior_sds(model::PhyllotaxisModel)
     vΔ = [(exp(s^2) - 1) * exp(2μ + s^2) for (μ, s) in zip(model.prior.μΔ, model.prior.σΔ)]
     sd(d) = (d isa Distributions.LocationScale ? _halft_sd(d.ρ.untruncated.ν, d.σ) : std(d))
     return vcat(sqrt.(cumsum(vΔ)), [sd(d) for d in _nuisance_dists(model)])
@@ -331,14 +331,14 @@ end
 _halft_sd(ν, τ) = (ν > 2 ? sqrt(max(τ^2 * ν / (ν - 2) - _halft_mean(ν, τ)^2, 0.0)) : Inf)
 
 "log prior density of the constrained model parameters (the twist hyperparameters excluded)"
-function _logprior(model::PhyllotaxisModelAD, θ::AbstractVector)
+function _logprior(model::PhyllotaxisModel, θ::AbstractVector)
     k = model.k
     d = _nuisance_dists(model)
     G = Val(2 + _nalpha(model) + _has_outlier(model))
     return logpdf(_eta_dist(model), view(θ, 1:k)) + sum(ntuple(i -> logpdf(d[i], θ[k + i]), G))
 end
 # and of the twist hyperparameters (m_ω, s_ω)
-function _logprior_twist(model::PhyllotaxisModelAD, mω, sω)
+function _logprior_twist(model::PhyllotaxisModel, mω, sω)
     d = _nuisance_dists(model)
     return logpdf(d[end - 1], mω) + logpdf(d[end], sω)
 end
@@ -347,51 +347,73 @@ end
 # LogDensityProblems
 #################################################################################################################
 
-LogDensityProblems.dimension(model::PhyllotaxisModelAD) = nmodel(model) + 2 * _has_twist(model)
-LogDensityProblems.capabilities(::Type{<:PhyllotaxisModelAD}) = LogDensityProblems.LogDensityOrder{0}()
+LogDensityProblems.dimension(model::PhyllotaxisModel) = nmodel(model) + 2 * _has_twist(model)
+LogDensityProblems.capabilities(::Type{<:PhyllotaxisModel}) = LogDensityProblems.LogDensityOrder{0}()
 
-# total log-likelihood at u, generic in its number type: with the twist, each stem's rate integrated over the model's
-# quadrature nodes
-function _loglik(m::PhyllotaxisModelAD, u::AbstractVector{T}) where {T}
+# total log-likelihood at u, generic in its number type: with the twist, each stem's rate integrated over the quadrature
+# nodes `nodes` (those of a fit)
+function _loglik(m::PhyllotaxisModel, u::AbstractVector{T}, nodes) where {T}
     _has_twist(m) || return _data_value_grad(m, u, nothing, false)[1]
-    nodes = _nodes(m)
     p = stem_params(m, u)
     return sum(_per_stem((s, fws) -> logsumexp(_node_terms(m, p, u, s, nodes, fws)), m, T, T))
 end
 
+# the error of a twist model asked for a quantity that integrates the rates without the nodes of a fit
+_need_fit(what) = throw(
+    ArgumentError(
+        "$(what) of a model with a twist integrates each stem's rate over the quadrature nodes of a fit: " *
+            "pass the fit of the model (fit_map) instead, or fixed rates ω where the function takes them"
+    )
+)
+
 """
     logdensity(model, θ)
 
-Log posterior in the constrained space θ (`coef`; dimension `k + 2 + M` for M + 1 canonical angles, + 1 with outliers,
-+ 2 with the twist), the objective
-of `fit_map` up to the Jacobian of the parameter map. Per stem: `log ∫ N(log κ) ½ Σ_o Σ_ψ p(ψ) (1/2π) ∫ dϕ perm(A) / (perm(W)
-(2π I₀(κ))ⁿ)`, `A_{i, i+d} = exp(η_d + κ cos(y_i − ϕ − o (i + d − 1) ψ))`; rectangle rule in ϕ, Gauss–Hermite in log κ.
-With the twist, each stem's rate is integrated over the quadrature nodes placed by `fit_map` (fit the model first).
+Log posterior in the constrained space θ (`coef`; dimension `k + 2 + M` for M + 1 canonical angles, + 1 with outliers),
+the objective of `fit_map` up to the Jacobian of the parameter map, for a model without twist. Per stem:
+`log ∫ N(log κ) ½ Σ_o Σ_ψ p(ψ) (1/2π) ∫ dϕ perm(A) / (perm(W) (2π I₀(κ))ⁿ)`,
+`A_{i, i+d} = exp(η_d + κ cos(y_i − ϕ − o (i + d − 1) ψ))`; rectangle rule in ϕ, Gauss–Hermite in log κ. With a twist,
+the rates are integrated over the quadrature nodes of a fit: use `TransformedLogDensityProblem(fit)`.
 """
-function LogDensityProblems.logdensity(model::PhyllotaxisModelAD, θ::AbstractVector)
-    G = nmodel(model)
-    lp = _logprior(model, view(θ, 1:G))
-    _has_twist(model) && (lp += _logprior_twist(model, θ[G + 1], θ[G + 2]))
+function LogDensityProblems.logdensity(model::PhyllotaxisModel, θ::AbstractVector)
+    _has_twist(model) && _need_fit("logdensity")
+    lp = _logprior(model, θ)
     isfinite(lp) || return lp
-    return lp + _loglik(model, _unconstrained(model, θ))
+    return lp + _loglik(model, _unconstrained(model, θ), nothing)
 end
 
 """
     TransformedLogDensityProblem(model)
+    TransformedLogDensityProblem(fit)
 
-The log posterior of `model` in the unconstrained space u (the space of `fit_map`, Jacobian included), for
-LogDensityProblems users (e.g. a sampler), with its analytic gradient (`logdensity_and_gradient`).
+The log posterior in the unconstrained space u (the space of `fit_map`, Jacobian included), for LogDensityProblems
+users (e.g. a sampler), with its analytic gradient (`logdensity_and_gradient`). For a model with a twist, build it from
+a fit (`fit_map`): each stem's rate is integrated over the fit's quadrature nodes, and the log density is the objective
+of the fit (`u` = `[model parameters; m_ω; log s_ω]`).
 """
-struct TransformedLogDensityProblem{M <: PhyllotaxisModelAD}
+struct TransformedLogDensityProblem{M <: PhyllotaxisModel, N <: Union{Nothing, TorsionNodes}}
     model::M
+    nodes::N # the twist quadrature nodes (of a fit), or nothing without twist
+    function TransformedLogDensityProblem(model::M, nodes::N) where {M <: PhyllotaxisModel, N <: Union{Nothing, TorsionNodes}}
+        _has_twist(model) == (nodes !== nothing) ||
+            throw(ArgumentError("TransformedLogDensityProblem: twist nodes for a model with a twist, none without"))
+        return new{M, N}(model, nodes)
+    end
 end
-_logpost_u(m, u) = _loglik(m, u) + model_logprior(m, u) + (_has_twist(m) ? torsion_hyperprior(m.torsion, u[end - 1], u[end]) : 0)
-LogDensityProblems.logdensity(prob::TransformedLogDensityProblem, u::AbstractVector) = _logpost_u(prob.model, u)
+function TransformedLogDensityProblem(model::PhyllotaxisModel)
+    _has_twist(model) && _need_fit("TransformedLogDensityProblem")
+    return TransformedLogDensityProblem(model, nothing)
+end
+function _logpost_u(m, u, nodes)
+    lt = (_has_twist(m) ? torsion_hyperprior(m.torsion, u[end - 1], u[end]) : 0)
+    return _loglik(m, u, nodes) + model_logprior(m, u) + lt
+end
+LogDensityProblems.logdensity(prob::TransformedLogDensityProblem, u::AbstractVector) = _logpost_u(prob.model, u, prob.nodes)
 LogDensityProblems.dimension(prob::TransformedLogDensityProblem) = LogDensityProblems.dimension(prob.model)
 LogDensityProblems.capabilities(::Type{<:TransformedLogDensityProblem}) = LogDensityProblems.LogDensityOrder{1}()
 function LogDensityProblems.logdensity_and_gradient(prob::TransformedLogDensityProblem, u::AbstractVector)
-    m = prob.model
-    l, g, _ = (_has_twist(m) ? twist_vgh(m, _nodes(m), u, 1) : angle_vgh(m, u, nothing, 1))
+    m, nodes = prob.model, prob.nodes
+    l, g, _ = (nodes === nothing ? angle_vgh(m, u, nothing, 1) : twist_vgh(m, nodes, u, 1))
     return l, g
 end
 
@@ -406,7 +428,7 @@ end
 log-propensities, α the M stick-breaking probabilities (a tuple, `()` for a single canonical angle), outlier = `π_o`, or
 0 without outliers, and `angle_probs` the probability of each canonical angle.
 """
-function constrained_parameters(model::PhyllotaxisModelAD, u::AbstractVector)
+function constrained_parameters(model::PhyllotaxisModel, u::AbstractVector)
     p = stem_params(model, u)
     nt = (;
         p.η, p.logμκ, p.σκ, p.α, outlier = (p.outlier === nothing ? zero(p.logμκ) : p.outlier),
@@ -426,7 +448,7 @@ probabilities, a tuple or vector, or a number when M = 1; α, outlier, `m_ω`, `
 are used only by a model that has them), or from the flat constrained vector θ (`coef`).
 """
 function unconstrained_parameters(
-        model::PhyllotaxisModelAD; η, logμκ, σκ, α = map((a, b) -> a / (a + b), model.prior.aα, model.prior.bα),
+        model::PhyllotaxisModel; η, logμκ, σκ, α = map((a, b) -> a / (a + b), model.prior.aα, model.prior.bα),
         outlier = mean(Beta(model.prior.aπ, model.prior.bπ)), m_ω = nothing, s_ω = nothing
     )
     k = model.k
@@ -445,15 +467,15 @@ function unconstrained_parameters(
     end
     return _unconstrained(model, θ)
 end
-unconstrained_parameters(model::PhyllotaxisModelAD, θ::AbstractVector) = _unconstrained(model, θ)
-prior_mean_parameters(model::PhyllotaxisModelAD) = _unconstrained(model, prior_mean(model))
+unconstrained_parameters(model::PhyllotaxisModel, θ::AbstractVector) = _unconstrained(model, θ)
+prior_mean_parameters(model::PhyllotaxisModel) = _unconstrained(model, prior_mean(model))
 
 #################################################################################################################
 # post-processing
 #################################################################################################################
 
 "the η block (`η_1..η_k`) of a parameter vector (or of each column of a matrix of draws)"
-log_propensity(model::PhyllotaxisModelAD, θ::AbstractVecOrMat) = view(θ, 1:(model.k), :)
+log_propensity(model::PhyllotaxisModel, θ::AbstractVecOrMat) = view(θ, 1:(model.k), :)
 
 """
     displacement_probability(model, θ)
@@ -462,7 +484,7 @@ P(|d|), d = 0..k, from the local softmax of (`η_{−k}`, …, `η_k`), for a pa
 draws: the instantaneous propensities, not the realised displacement frequencies (`estimate_displacement_frequencies`,
 same rows).
 """
-function displacement_probability(model::PhyllotaxisModelAD, θ::AbstractVecOrMat)
+function displacement_probability(model::PhyllotaxisModel, θ::AbstractVecOrMat)
     η = log_propensity(model, θ)
     prop = vcat(zeros(1, size(η, 2)), η .+ log(2)) # d and −d together
     softmax!(prop; dims = 1)
@@ -476,7 +498,7 @@ Realised P(|d|), d = 0..k, in the bulk of a stem of n organs, averaged over θ ~
 MvNormal mapped back) or over the prior: exact edge marginals by forward–backward, averaged over positions. Returns
 (mean, intervals (k+1) × 2).
 """
-function estimate_displacement_frequencies(model::PhyllotaxisModelAD, q = nothing; N::Int = 10_000, n::Int = 60, α = 0.05, rng::AbstractRNG = Random.default_rng())
+function estimate_displacement_frequencies(model::PhyllotaxisModel, q = nothing; N::Int = 10_000, n::Int = 60, α = 0.05, rng::AbstractRNG = Random.default_rng())
     (; k, logspace) = model
     ws = PermanentWorkspace(Float64, k, n; logspace = logspace)
     p = zeros(k + 1, N)
@@ -499,7 +521,7 @@ end
 Fraction of the organs of a stem of n organs that lie in cycles of length 1 (fixed points), 2 (swaps), 3, … of the
 sampled permutations, θ ~ q or the prior. Returns (mean, intervals n × 2), row ℓ for cycles of length ℓ.
 """
-function estimate_permutation_frequencies(model::PhyllotaxisModelAD, q = nothing; N::Int = 10_000, n::Int = 60, α = 0.05, rng::AbstractRNG = Random.default_rng())
+function estimate_permutation_frequencies(model::PhyllotaxisModel, q = nothing; N::Int = 10_000, n::Int = 60, α = 0.05, rng::AbstractRNG = Random.default_rng())
     (; k, logspace) = model
     ws = PermanentWorkspace(Float64, k, n; logspace = logspace)
     p = zeros(n, N)
@@ -522,7 +544,7 @@ outliers, each angle replaced by a uniform one with probability `π_o ~ Beta(aπ
 `ω ~ N(m_ω, s_ω²)` with (`m_ω`, `s_ω`) from the twist prior, on the coordinate `torsion_coordinate(n)` (per position).
 Returns one (; data, permutation, `offset_angle`, orientation, `canonical_angle`, dispersion, outliers, twist) per sample.
 """
-function sample_prior(model::PhyllotaxisModelAD{T}; n::Int = round(Int, mean(map(length, model.data))), Nsample::Int = 1, rng::AbstractRNG = Random.default_rng()) where {T}
+function sample_prior(model::PhyllotaxisModel{T}; n::Int = round(Int, mean(map(length, model.data))), Nsample::Int = 1, rng::AbstractRNG = Random.default_rng()) where {T}
     (; k, logspace) = model
     dists = _nuisance_dists(model)
     M = _nalpha(model)

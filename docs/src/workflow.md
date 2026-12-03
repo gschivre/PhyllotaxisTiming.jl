@@ -38,7 +38,7 @@ priors ([The priors](priors.md)): a weak prior on the twist population, in °/mm
 ```julia
 using PhyllotaxisTiming
 
-m = PhyllotaxisModelAD(angles_wt; torsion_x = x_wt)
+m = PhyllotaxisModel(angles_wt; torsion_x = x_wt)
 r = fit_map(m)                                     # the longest step: use several threads
 post = order_posterior(r; nsamples = 200)          # the posterior of the order of each stem
 smp = order_samples(post, r.θ.η)                   # its samples, ready for step 2

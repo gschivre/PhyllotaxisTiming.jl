@@ -241,7 +241,7 @@ end
 
 # log Z(j) for j = 0..n − 1: the change-point recursion over the parts, F[b, t, j] = log Σ over the segmentations of
 # 1..b with j breaks whose last part, of value t, ends at b
-function _dp_counts(S, logp_t, logtrans, n, T)
+function _dp_counts(S, logp_t, logtrans, n::Int, T::Int)
     F = fill(-Inf, n, T, n)
     @inbounds for b in 1:n, t in 1:T
         F[b, t, 1] = logp_t[t] + S[1, b, t]

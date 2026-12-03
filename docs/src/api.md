@@ -97,6 +97,7 @@ The likelihood of one stem, the derivatives behind `fit_map`, and the twist quad
 PhyllotaxisTiming.stem_loglik!
 PhyllotaxisTiming.angle_vgh
 PhyllotaxisTiming.twist_vgh
+PhyllotaxisTiming.GradientCache
 PhyllotaxisTiming.stem_nodes
 PhyllotaxisTiming.scan_rate
 PhyllotaxisTiming.golden_section_max

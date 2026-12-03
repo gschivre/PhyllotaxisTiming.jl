@@ -503,7 +503,7 @@ end
 
 # sandwich covariance of the unconstrained parameters, clustered by stem: H⁻¹ (Σ_s g_s g_sᵀ) H⁻¹, with the per-stem
 # scores g_s and the Hessian H of the summed terms exact (ForwardDiff); then the delta method for `derived`
-function _sandwich(terms, derived, v)
+function _sandwich(terms, derived, v::AbstractVector)
     Gs = ForwardDiff.jacobian(terms, v)
     H = ForwardDiff.hessian(w -> sum(terms(w)), v)
     Hi = pinv(-(H + H') / 2; rtol = 1.0e-8)

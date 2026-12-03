@@ -39,7 +39,7 @@ function run_walk(s; seed = 61)
         σ = sim.orders[i]
         [mod2pi(sim.angles[i][p] + sim.o[i] * w[σ[p]]) for p in 1:SW_NORGANS]
     end
-    r = fit_map(PhyllotaxisModelAD(angles; torsion = SW_TPRIOR, torsion_x = x))
+    r = fit_map(PhyllotaxisModel(angles; torsion = SW_TPRIOR, torsion_x = x))
     dec = decode_orders(r) # the MAP order of each stem
     return (; s, θ = r.θ, truth = displacement_fractions(sim.orders), decoded = displacement_fractions(dec))
 end

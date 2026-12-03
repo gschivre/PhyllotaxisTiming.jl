@@ -355,6 +355,10 @@ struct AngleHessianTag end
 const ACTIVE_DROP = 40.0
 function _mark_active!(active, fws64::StemWorkspace{Float64}, m, pf, s::Int, ω::Real)
     _stem_ll!(m, pf, s, ω, fws64)
+    return _active_from!(active, fws64, m, pf, s)
+end
+# the same from the Float64 pass of stem s that the workspace last ran (at the parameters pf)
+function _active_from!(active, fws64::StemWorkspace{Float64}, m, pf, s::Int)
     (; κ_nodes, κ_logweights) = m.grid
     n = length(m.data[s])
     off = [κ_logweights[q] - n * logbesseli(0, exp(pf.logμκ + pf.σκ * z)) for (q, z) in enumerate(κ_nodes)]
@@ -378,17 +382,76 @@ _stem_ll_any!(m, p, pf, s, ω, fws::StemWorkspace{<:HessianDual}, gθ) = _stem_l
 _rate(ωs::Nothing, s) = 0.0
 _rate(ωs::AbstractVector, s) = ωs[s]
 
+"""
+    GradientCache()
+
+The Float64 pass of the last gradient call of `angle_vgh` or `twist_vgh`: its point, and per stem the log-likelihood and
+the active grid points of each twist node (one entry per stem without twist). A Hessian call at the same point (the
+next call of a Newton solver) reuses them and runs the dual pass only. One per Newton fit: the cache belongs to the
+model and to the twist rates or nodes of that fit. Its buffers are reused from call to call.
+"""
+mutable struct GradientCache
+    v::Vector{Float64}
+    ℓ::Vector{Vector{Float64}}
+    active::Vector{Vector{Matrix{Bool}}}
+end
+GradientCache() = GradientCache(Float64[], Vector{Float64}[], Vector{Matrix{Bool}}[])
+
+# room for S stems; the cache is invalid (empty v) until the pass is complete. Called before the threaded pass.
+function _prepare!(c::GradientCache, S::Int)
+    empty!(c.v)
+    n0 = length(c.ℓ)
+    resize!(c.ℓ, S)
+    resize!(c.active, S)
+    for s in (n0 + 1):S
+        c.ℓ[s] = Float64[]
+        c.active[s] = Matrix{Bool}[]
+    end
+    return c
+end
+# the buffers of stem s for J passes, with active matrices of the workspace's size (reused, reallocated if missing or
+# of another size); from the task of stem s only
+function _slots!(c::GradientCache, s::Int, J::Int, fws::StemWorkspace)
+    ℓ, acts = c.ℓ[s], c.active[s]
+    resize!(ℓ, J)
+    n0 = length(acts)
+    resize!(acts, J)
+    for j in 1:J
+        (j > n0 || size(acts[j]) != size(fws.active)) && (acts[j] = similar(fws.active))
+    end
+    return ℓ, acts
+end
+_hit(c::GradientCache, v) = (!isempty(c.v) && c.v == v)
+_hit(::Nothing, v) = false
+
 # Σ over stems of the log-likelihood at fixed twist rates ωs (nothing: no twist) and its gradient in the model part of
-# u, threaded, generic in eltype(u): the per-stem gradients are summed in θ and the chain rule applied once
-function _data_value_grad(m, u::AbstractVector{T}, ωs, with_grad::Bool) where {T}
+# u, threaded, generic in eltype(u): the per-stem gradients are summed in θ and the chain rule applied once. `keep`, a
+# `GradientCache` for a Float64 pass: keep the active grid points of each stem in it; `use`, the cache of the Float64
+# pass at the values of u, for a dual pass: take the active grid points from it instead of a Float64 pass of its own.
+function _data_value_grad(
+        m, u::AbstractVector{T}, ωs, with_grad::Bool; keep::Union{Nothing, GradientCache} = nothing,
+        use::Union{Nothing, GradientCache} = nothing
+    ) where {T}
     G = nmodel(m)
     p = stem_params(m, u)
     pf = (T <: HessianDual ? stem_params(m, ForwardDiff.value.(u)) : p)
+    keep === nothing || _prepare!(keep, length(m.data))
     parts = _per_stem(m, T, Tuple{T, Vector{T}}) do s, fws
         gθ = zeros(T, with_grad ? G : 0)
-        ℓ = _stem_ll_any!(m, p, pf, s, _rate(ωs, s), fws, (with_grad ? gθ : nothing))
+        gθs = (with_grad ? gθ : nothing)
+        ℓ = if use === nothing
+            _stem_ll_any!(m, p, pf, s, _rate(ωs, s), fws, gθs)
+        else
+            _stem_ll!(m, p, s, _rate(ωs, s), fws, gθs; active = use.active[s][1])
+        end
+        if keep !== nothing
+            ℓs, acts = _slots!(keep, s, 1, fws)
+            ℓs[1] = ℓ
+            _active_from!(acts[1], fws, m, p, s)
+        end
         (ℓ, gθ)
     end
+    keep === nothing || append!(keep.v, u)
     l = sum(first, parts)
     with_grad || return l, nothing
     return l, params_jacobian(m, u)' * sum(last, parts)
@@ -404,24 +467,25 @@ _seed(v) = (P = length(v); [ForwardDiff.Dual{AngleHessianTag, Float64, P}(v[i], 
 _hessian_from(gd) = [ForwardDiff.partials(gd[i], j) for i in eachindex(gd), j in eachindex(gd)]
 
 """
-    angle_vgh(m, u, ωs, order)
+    angle_vgh(m, u, ωs, order; cache = nothing)
 
 Log posterior of the model parameters u at fixed twist rates ωs (`nothing`: no twist), with its gradient (order ≥ 1,
-analytic) and Hessian (order 2: one dual pass over the analytic gradient).
+analytic) and Hessian (order 2: one dual pass over the analytic gradient). With a `GradientCache`, a gradient call keeps
+the active grid points of its Float64 pass, and a Hessian call at the same point skips its own Float64 pass.
 """
-function angle_vgh(m, u::AbstractVector, ωs, order::Int)
+function angle_vgh(m, u::AbstractVector, ωs, order::Int; cache::Union{Nothing, GradientCache} = nothing)
     lp = w -> model_logprior(m, w)
     if order == 0
         return (_data_value_grad(m, u, ωs, false)[1] + lp(u), nothing, nothing)
     elseif order == 1
-        l, g = _data_value_grad(m, u, ωs, true)
+        l, g = _data_value_grad(m, u, ωs, true; keep = cache)
         return (l + lp(u), g + _grad(lp, u), nothing)
     end
-    return _angle_vgh2(m, _seed(u), u, ωs, lp)
+    return _angle_vgh2(m, _seed(u), u, ωs, lp, (_hit(cache, u) ? cache : nothing))
 end
 # the Hessian pass behind a function barrier (the dual width is the number of parameters, known at run time)
-function _angle_vgh2(m, ud::Vector{<:ForwardDiff.Dual}, u, ωs, lp)
-    ld, gd = _data_value_grad(m, ud, ωs, true)
+function _angle_vgh2(m, ud::Vector{<:ForwardDiff.Dual}, u, ωs, lp, cache)
+    ld, gd = _data_value_grad(m, ud, ωs, true; use = cache)
     H = _hessian_from(gd) + _hess(lp, u)
     return (ForwardDiff.value(ld) + lp(u), ForwardDiff.value.(gd) + _grad(lp, u), (H + H') / 2)
 end
@@ -433,14 +497,24 @@ function _node_terms(m, p, v, s::Int, nodes::TorsionNodes, fws)
     return node_logterms(nodes.ω[s], nodes.logw[s], ℓ, v[G + 1], exp(v[G + 2]))
 end
 
-# integrated log-likelihood of stem s over its twist nodes in `keep`, at v = [u; m_ω; log s_ω] (generic in eltype(v)),
-# and its gradient: in θ (the chain rule is applied by the caller), and in (m_ω, log s_ω)
-function _stem_integrated(m, p, pf, v::AbstractVector{T}, s::Int, nodes::TorsionNodes, keep, fws) where {T}
+# one Float64 pass per twist node of stem s at the parameters p, into ℓ (the log-likelihoods); with acts, the active
+# grid points of each node (for a dual pass at the same point); with gs (a vector per node), the gradients in θ, added
+function _node_pass!(ℓ, acts, m, p, s::Int, nodes::TorsionNodes, fws, gs = nothing)
+    ωs = nodes.ω[s]
+    for j in eachindex(ωs)
+        ℓ[j] = _stem_ll!(m, p, s, ωs[j], fws, (gs === nothing ? nothing : gs[j]))
+        acts === nothing || _active_from!(acts[j], fws, m, p, s)
+    end
+    return ℓ
+end
+
+# integrated log-likelihood of stem s over the twist nodes in `keep`, from their log-likelihoods ℓ and gradients gs in θ
+# (generic in their element type), at v = [u; m_ω; log s_ω]: (L, gradient in θ, gradient in (m_ω, log s_ω))
+function _combine_nodes(m, v, s::Int, nodes::TorsionNodes, keep, ℓ, gs)
     G = nmodel(m)
+    T = eltype(first(gs))
     mω, sω = v[G + 1], exp(v[G + 2])
     ω, logw = nodes.ω[s][keep], nodes.logw[s][keep]
-    gs = [zeros(T, G) for _ in eachindex(ω)]
-    ℓ = [_stem_ll_any!(m, p, pf, s, ω[j], fws, gs[j]) for j in eachindex(ω)]
     a = node_logterms(ω, logw, ℓ, mω, sω)
     L = logsumexp(a)
     gθ, gt = zeros(T, G), zeros(T, 2)
@@ -455,12 +529,14 @@ function _stem_integrated(m, p, pf, v::AbstractVector{T}, s::Int, nodes::Torsion
 end
 
 """
-    twist_vgh(m, nodes, v, order)
+    twist_vgh(m, nodes, v, order; cache = nothing)
 
 Log posterior with the twist rates integrated out, `v = [u; m_ω; log s_ω]`, up to the Hessian (one dual pass per stem over
-its analytic gradient; nodes below e^-30 of the best skipped in the derivative passes).
+its analytic gradient; nodes below e^-30 of the best skipped in the derivative passes). The gradient comes from one
+Float64 pass per node. With a `GradientCache`, a gradient call keeps that pass, and a Hessian call at the same point (the
+next call of a Newton solver) runs the dual pass only.
 """
-function twist_vgh(m, nodes::TorsionNodes, v::AbstractVector, order::Int)
+function twist_vgh(m, nodes::TorsionNodes, v::AbstractVector, order::Int; cache::Union{Nothing, GradientCache} = nothing)
     G = nmodel(m)
     u = v[1:G]
     p = stem_params(m, u)
@@ -469,26 +545,49 @@ function twist_vgh(m, nodes::TorsionNodes, v::AbstractVector, order::Int)
         L = _per_stem((s, fws) -> logsumexp(_node_terms(m, p, v, s, nodes, fws)), m, Float64, Float64)
         return (lp(v) + sum(L), nothing, nothing)
     elseif order == 1
+        cache === nothing || _prepare!(cache, length(m.data))
         parts = _per_stem(m, Float64, Tuple{Float64, Vector{Float64}, Vector{Float64}}) do s, fws
-            a = _node_terms(m, p, v, s, nodes, fws)
-            _, gθ, gt = _stem_integrated(m, p, p, v, s, nodes, a .≥ maximum(a) - 30, fws)
+            J = length(nodes.ω[s])
+            gs = [zeros(G) for _ in 1:J]
+            if cache === nothing
+                ℓ = _node_pass!(zeros(J), nothing, m, p, s, nodes, fws, gs)
+            else
+                ℓ, acts = _slots!(cache, s, J, fws)
+                _node_pass!(ℓ, acts, m, p, s, nodes, fws, gs)
+            end
+            a = node_logterms(nodes.ω[s], nodes.logw[s], ℓ, v[G + 1], exp(v[G + 2]))
+            keep = a .≥ maximum(a) - 30
+            _, gθ, gt = _combine_nodes(m, v, s, nodes, keep, ℓ[keep], gs[keep])
             (logsumexp(a), gθ, gt)
         end
+        cache === nothing || append!(cache.v, v)
         g = vcat(params_jacobian(m, u)' * sum(q -> q[2], parts), sum(q -> q[3], parts))
         return (lp(v) + sum(first, parts), g + _grad(lp, v), nothing)
     end
-    return _twist_vgh2(m, nodes, v, _seed(v), p, lp)
+    return _twist_vgh2(m, nodes, v, _seed(v), p, lp, (_hit(cache, v) ? cache : nothing))
 end
 # the Hessian pass behind a function barrier (dual width known at run time); the value and the choice of nodes from
-# Float64 passes, the derivatives from a dual pass on the kept nodes
-function _twist_vgh2(m, nodes::TorsionNodes, v, vd::Vector{Td}, p, lp) where {Td <: ForwardDiff.Dual}
+# the Float64 pass (run here, or that of the cache), the derivatives from a dual pass on the kept nodes
+function _twist_vgh2(m, nodes::TorsionNodes, v, vd::Vector{Td}, p, lp, cache) where {Td <: ForwardDiff.Dual}
     G = nmodel(m)
     pd = stem_params(m, vd[1:G])
     dpool = _pool(m, Td)
     parts = _per_stem(m, Float64, Tuple{Float64, Vector{Td}, Vector{Td}}) do s, fws
-        a = _node_terms(m, p, v, s, nodes, fws)
+        if cache === nothing
+            J = length(nodes.ω[s])
+            acts = [similar(fws.active) for _ in 1:J]
+            ℓ = _node_pass!(zeros(J), acts, m, p, s, nodes, fws)
+        else
+            ℓ, acts = cache.ℓ[s], cache.active[s]
+        end
+        a = node_logterms(nodes.ω[s], nodes.logw[s], ℓ, v[G + 1], exp(v[G + 2]))
         keep = a .≥ maximum(a) - 30
-        _, gθ, gt = _with_workspace((_, fwd) -> _stem_integrated(m, pd, p, vd, s, nodes, keep, fwd), dpool, m, s)
+        _, gθ, gt = _with_workspace(dpool, m, s) do _, fwd
+            ωk, ak = nodes.ω[s][keep], acts[keep]
+            gs = [zeros(Td, G) for _ in ωk]
+            ℓd = [_stem_ll!(m, pd, s, ωk[j], fwd, gs[j]; active = ak[j]) for j in eachindex(ωk)]
+            _combine_nodes(m, vd, s, nodes, keep, ℓd, gs)
+        end
         (logsumexp(a), gθ, gt)
     end
     gd = vcat(params_jacobian(m, vd[1:G])' * sum(q -> q[2], parts), sum(q -> q[3], parts))

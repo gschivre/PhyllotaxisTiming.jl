@@ -51,7 +51,7 @@ function run_replicate(law, seed)
         law; plants = NSTEMS, organs = NORGANS, x, KAPPA..., α = 0.95, torsion_mean = TWIST.mean,
         torsion_sd = TWIST.sd, rng
     )
-    m = PhyllotaxisModelAD(sim.angles; torsion = TPRIOR, torsion_x = x)
+    m = PhyllotaxisModel(sim.angles; torsion = TPRIOR, torsion_x = x)
     r = fit_map(m)
     θ = r.θ
     stage("seed $(seed): decoding")

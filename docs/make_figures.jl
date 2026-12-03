@@ -254,7 +254,7 @@ function example_data()
         [0.0; cumsum(ℓ)]
     end
     sim = simulate_stems(EX_LAW; plants = S, organs = n, x, logμκ = 1.85, σκ = 0.15, torsion_mean = 1.0, torsion_sd = 0.7, rng)
-    return x, sim, PhyllotaxisModelAD(sim.angles; torsion = EX_TPRIOR, torsion_x = x)
+    return x, sim, PhyllotaxisModel(sim.angles; torsion = EX_TPRIOR, torsion_x = x)
 end
 
 function example_fit()

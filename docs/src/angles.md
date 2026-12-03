@@ -294,10 +294,10 @@ integrated log-likelihood moves, by 0.9 over the 40 stems.
 
 Comparing the integrated log-likelihoods of two *different* fitted models is another matter: the two fits sit at
 different parameters, where the errors differ. Use finer settings for that: 64 ``\phi`` nodes, 32 ``\kappa`` nodes if
-``\sigma_\kappa > 0.5``, and keep the default 9 twist nodes per peak (`PhyllotaxisModelAD(angles; torsion_x = x, ngrid_ϕ = 64)`).
+``\sigma_\kappa > 0.5``, and keep the default 9 twist nodes per peak (`PhyllotaxisModel(angles; torsion_x = x, ngrid_ϕ = 64)`).
 The timing laws of [§5](timing.md) are compared on the orders, not
 through these integrals, and do not need them.
 
 **Code.** `AngleLikelihood.stem_loglik!` (one stem, all grids, and its gradient), `stem_loglik(fit)` (per stem),
-`angle_loglikelihood(model, u)`; the accuracy checks of the three boxes: `docs/integration_accuracy_study.jl`;
+`angle_loglikelihood(fit, u)` (other parameters u, over the fit's twist nodes); the accuracy checks of the three boxes: `docs/integration_accuracy_study.jl`;
 the twist: `torsion_coordinate(ℓ)`, `corrected_angles`; simulation: `simulate_stems` (both laws of the order).
