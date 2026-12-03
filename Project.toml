@@ -1,6 +1,6 @@
 name = "PhyllotaxisTiming"
 uuid = "d2830e13-74ad-46ce-b38c-a9ef4f62f74f"
-authors = ["Geoffrey Schivre <geoffrey.schivre@gmail.com>"]
+authors = ["Geoffrey Schivre"]
 version = "0.7.0"
 
 [deps]
