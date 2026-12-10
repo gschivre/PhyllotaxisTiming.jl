@@ -12,8 +12,8 @@ Each step of the method rests on assumptions and approximations, and could go wr
 The way to know is to run the whole pipeline on stems whose truth is known, and compare. This page does so step by
 step: sites that wander ([§6.2](validation.md#6.2-Sites-that-wander)), the angle model and the twist ([§6.3](validation.md#6.3-The-angle-model-and-the-twist)), the orders ([§6.4](validation.md#6.4-The-orders)), the delay law
 ([§6.5](validation.md#6.5-The-delay-law)) and a remedy for its weak point ([§6.6](validation.md#6.6-A-shared-core)), the two computations behind the delay
-law ([§6.7](validation.md#6.7-The-exact-order-likelihood-and-the-weights)), a clock that drifts ([§6.8](validation.md#6.8-A-clock-that-drifts)), and an exact check of the re-weighting
-([§6.9](validation.md#6.9-An-exact-check-of-the-re-weighting)). The figures are made by `docs/make_validation_figures.jl`.
+law ([§6.7](validation.md#6.7-The-exact-order-likelihood-and-the-weights)), a clock that drifts ([§6.8](validation.md#6.8-A-clock-that-drifts)), an exact check of the re-weighting
+([§6.9](validation.md#6.9-An-exact-check-of-the-re-weighting)), and the comparison of two groups ([§6.10](validation.md#6.10-Comparing-two-groups)). The figures are made by `docs/make_validation_figures.jl`.
 
 ## 6.1 The simulated stems
 
@@ -340,3 +340,40 @@ scored both ways.
   tests the re-weighting itself, not the choice of the delay law.
 
 The script is `docs/validation_plackett_luce.jl`.
+
+## 6.10 Comparing two groups
+
+**What could go wrong.** A test can find differences that are not there, or miss real ones. `compare_fits` relies on the
+Laplace posterior of each fit, which is wider than the scatter of the estimates where the prior sets a parameter: it
+could be too cautious. `compare_profiles` is protected from false positives by its shuffles, but its intervals are
+approximate, and it could lack power.
+
+**The test.** Groups of 20 stems of 45 organs ([§6.1](validation.md#6.1-The-simulated-stems)), each fitted on its own:
+30 pairs with the same light-tailed law, where every rejection is false, and 10 pairs of a light-tailed against a
+heavy-tailed group, where every rejection is true. The profiles of the fitted delay laws are compared as well.
+
+| test | false rejections at 5 % | median p, no difference | true rejections at 5 % |
+|---|---|---|---|
+| `compare_profiles`, ``q_1, q_2, q_3`` together | 2 / 30 | 0.53 | 10 / 10 |
+| `compare_profiles`, ``q_1`` alone | 2 / 30 | 0.42 | 10 / 10 |
+| `compare_profiles`, ``q_2`` alone | 0 / 30 | 0.51 | 10 / 10 |
+| `compare_profiles`, ``q_3`` alone | 1 / 30 | 0.61 | 10 / 10 |
+| `compare_fits`, gaps of ``\eta`` | 1 / 30 | 0.86 | 10 / 10 |
+| `compare_fits`, gaps of ``\eta``, sandwich covariance | 4 / 30 | 0.63 | 10 / 10 |
+| `compare_fits`, all the parameters | 1 / 30 | 0.89 | 10 / 10 |
+| delay-law profiles, robust covariance | 4 / 30 | 0.39 | 10 / 10 |
+| delay-law profiles, model-based covariance | 1 / 30 | 0.55 | 10 / 10 |
+
+**What we find.**
+
+- **`compare_profiles` behaves as it should.** Its false rejections are close to the 1.5 expected out of 30, its median
+  p-values close to 0.5, and it finds every real difference, at each distance. The 95 % intervals of the difference hold
+  the truth in 28, 29 and 29 of the 30 pairs without difference (``q_1, q_2, q_3``), and in 9, 10 and 10 of the 10 others.
+- **`compare_fits` is cautious**, as expected: without a difference its p-values lean towards 1 (median 0.86). With a
+  change as large as this one, it loses nothing.
+- **The robust covariances reject too often here.** They estimate the spread between stems from the stems themselves,
+  and 20 per group are few for that. Keep the default covariance of `compare_fits` unless there are many more stems.
+- **The limits of the check.** Thirty pairs show a gross error, not a small one: 4 rejections out of 30 are compatible with
+  a true rate between 4 and 31 %. And the real change is a large one: the power for a small change is not measured.
+
+The script is `docs/validation_compare_fits.jl`.

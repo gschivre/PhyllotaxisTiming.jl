@@ -108,9 +108,15 @@ fits of groups once the law declares which of its parameters the groups share. T
 
 ## Comparing groups
 
-Fit each group on its own (for a mutant, against its own co-segregant wild type). Then compare their **overtaking
-profiles**, `compare_profiles(prof_wt, prof_mutant)`: how often an organ is overtaken by the one 1, 2 or 3 places
-up. This needs no assumption on the shape of the delay law. A fitted law interprets the difference: for the default
+Fit each group on its own (for a mutant, against its own co-segregant wild type), then compare the two fits:
+
+```julia
+compare_fits(r_wt, r_mutant)      # do the parameters of the angle model differ?
+compare_profiles(r_wt, r_mutant)  # are organs overtaken more often by the one 1, 2 or 3 places up?
+```
+
+The second compares their **overtaking profiles**, with a permutation test of the whole profile and of each distance.
+This needs no assumption on the shape of the delay law. A fitted law interprets the difference: for the default
 law, the precision of a typical organ (`inf.estimate.σc`) and the fraction of organs off their turn
 (`inf.estimate.off`). These are reliable only when off-time organs are rare; when one group has many, fitting the two
 groups together with one shared core sd (`fit_delay_law([smp_wt, smp_mutant], GaussianExpTails(:both))`, tested by

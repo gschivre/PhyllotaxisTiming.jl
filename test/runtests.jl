@@ -654,6 +654,39 @@ end
         bad = [sA.angles[1:29]; [2π .* rand(Xoshiro(3), 35)]]
         fbad = fit_map(PhyllotaxisModel(bad, PhyllotaxisPrior(; μΔ, σΔ); ngrid_ϕ = 8, ngrid_κ = 4, outlier = true, torsion = nothing); u0 = fA.u)
         @test fit_diagnostics(fbad).low_stems == [30]
+        # comparing two fits: a fit against itself, the Wald statistic by hand, the natural values, blocks and names
+        cs = compare_fits(fA, fA)
+        @test cs.chi2 == 0 && cs.p == 1 && cs.df == 3 && cs.names == ["Δ_1", "Δ_2", "Δ_3"]
+        cb = compare_fits(fA, fbad; parameters = :all)
+        Vu(f) = inv(Symmetric(-f.H))
+        Δu = fbad.u .- fA.u
+        @test cb.chi2 ≈ Δu' * ((Vu(fA) + Vu(fbad)) \ Δu) && cb.df == 7 && cb.p ≈ ccdf(Chisq(7), cb.chi2)
+        @test cb.estimate_a[1:3] ≈ -diff([0.0; fA.θ.η[5:end]]) && cb.estimate_a[4:end] ≈ coef(fA)[4:end]
+        @test cb.difference ≈ cb.estimate_b .- cb.estimate_a && all(cb.lower .< cb.upper)
+        @test cb.z ≈ Δu ./ sqrt.(diag(Vu(fA) + Vu(fbad)))
+        @test compare_fits(fA, fbad; parameters = [:κ, "Δ_2"]).names == ["log μκ", "σκ", "Δ_2"]
+        @test compare_fits(fA, fbad; parameters = :outlier).names == ["π_o"]
+        for bad_par in ("η_1", :twist, :foo, "bar")
+            @test_throws ArgumentError compare_fits(fA, fbad; parameters = bad_par)
+        end
+        @test coeftable(cb).rownms == cb.names && occursin("χ²", sprint(show, MIME"text/plain"(), cb))
+        @test occursin("FitComparison", sprint(show, cb))
+        # the sandwich: stem scores against finite differences of each stem's log-likelihood, then the covariance, the
+        # clusters (scores summed per label) and the refusals
+        sc = PhyllotaxisTiming._stem_scores(fA)
+        e1 = normalize(randn(Xoshiro(4), length(fA.u)))
+        fdA = [(stem_loglik(fA, fA.u .+ 1.0e-5 .* e1, s) - stem_loglik(fA, fA.u .- 1.0e-5 .* e1, s)) / 2.0e-5 for s in 1:30]
+        @test sc * e1 ≈ fdA rtol = 1.0e-5
+        csw = compare_fits(fA, fbad; covariance = :sandwich)
+        Hi = inv(Symmetric(-fA.H))
+        scc = sc .- mean(sc; dims = 1)
+        @test csw.units == (30, 30) && csw.covariance === :sandwich
+        @test PhyllotaxisTiming._fit_cov(fA, :sandwich, nothing)[1] ≈ Hi * (30 / 29 * (scc' * scc)) * Hi
+        lab = repeat(1:10; inner = 3)
+        @test PhyllotaxisTiming._stem_scores(fA, lab) ≈ reduce(vcat, [sum(sc[lab .== c, :]; dims = 1) for c in 1:10])
+        @test compare_fits(fA, fbad; covariance = :sandwich, clusters = (lab, 1:30)).units == (10, 30)
+        @test_throws ArgumentError compare_fits(fA, fbad; covariance = :foo)
+        @test_throws ArgumentError compare_fits(fA, fbad; covariance = :sandwich, clusters = (1:3, 1:30))
         txt = sprint(show, MIME"text/plain"(), fA)
         @test occursin("converged", txt) && occursin("π_o", txt) && occursin("Laplace log evidence", txt)
         @test occursin("PhyllotaxisFit", sprint(show, fA))
@@ -794,6 +827,13 @@ end
         # fit: population law and rates recovered
         r = fit_map(m; recenter = 0)
         @test r.converged && r.twist !== nothing && length(r.u) == 9
+        @test compare_fits(r, r; parameters = :twist).names == ["m_ω", "s_ω"] && compare_fits(r, r; parameters = :all).df == 9
+        # stem scores with the twist integrated over the fit's nodes: against finite differences
+        scr = PhyllotaxisTiming._stem_scores(r)
+        e2 = normalize(randn(Xoshiro(6), length(r.u)))
+        fdr = [(stem_loglik(r, r.u .+ 1.0e-5 .* e2, s) - stem_loglik(r, r.u .- 1.0e-5 .* e2, s)) / 2.0e-5 for s in 1:size(scr, 1)]
+        @test size(scr, 2) == 9
+        @test scr * e2 ≈ fdr rtol = 1.0e-5
         # the stages of the schedule (recenter = 0): their iterations add up, and the display lists them
         @test [st.stage for st in r.stages] == [:no_twist, :fixed_rates, :integrated] && all(st -> st.converged, r.stages)
         @test r.iterations == sum(st -> st.iterations, r.stages) && fit_diagnostics(r).stages == r.stages
@@ -1063,6 +1103,69 @@ end
         @test abs(inf.estimate.σc - truth.σc) < 3 * inf.se.σc + 0.03
         # the true law scores close to the fitted one (no large optimism)
         @test 0 ≤ fit.rel_ll - relative_loglik(smp, truth) < 10
+        # the profile of a fit: that of its samples, plus the uncertainty of the fit
+        pr0 = overtaking_profile(r; nsamples = 60, ndraws = 0, seed = 1)
+        ref = overtaking_profile(order_samples(order_posterior(r; nsamples = 60, rng = Xoshiro(1)), r.θ.η))
+        @test pr0.q ≈ ref.q && pr0.V ≈ ref.V && pr0.V_fit == zeros(4, 4)
+        pr = overtaking_profile(r; nsamples = 60, ndraws = 300, seed = 1)
+        @test pr.q == pr0.q && pr.V ≈ pr.V_stems .+ pr.V_fit && all(diag(pr.V_fit) .> 0)
+        @test overtaking_profile(r; nsamples = 60, ndraws = 0, seed = 1, clusters = repeat(1:20; inner = 2)).q ≈ pr0.q
+        # two groups: each fitted alone, the pooled fit made by the comparison
+        subfit(ix; kw...) = fit_map(PhyllotaxisModel(sim.angles[ix]; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false, torsion = nothing, kw...))
+        fa, fb = subfit(1:20), subfit(21:40)
+        few = (; nsamples = 60, ndraws = 200, nperm = 199)
+        c = compare_profiles(fa, fb; seed = 4, few...)
+        @test c isa ProfileComparison && isapprox(c.pooled.u, r.u; rtol = 1.0e-4)
+        @test c.d == 1:3 && c.df == 3 && c.units == (20, 20) && c.seed == 4 && c.diff == c.q_b .- c.q_a
+        @test 0 < c.p ≤ 1 && length(c.p_d) == 3 && all(0 .< c.p_d .≤ 1) && all(c.lower .< c.diff .< c.upper)
+        # reproducible from its seed (given, or drawn and kept), with the pooled fit given or not
+        c2 = compare_profiles(fa, fb; seed = 4, few..., c.pooled)
+        @test c2.p == c.p && c2.p_d == c.p_d && c2.diff == c.diff && c2.se == c.se
+        c3 = compare_profiles(fa, fb; few..., c.pooled)
+        @test compare_profiles(fa, fb; c3.seed, few..., c.pooled).p_d == c3.p_d
+        @test compare_profiles(fa, fb; seed = 4, few..., nsamples = 120, c.pooled).q_a != c.q_a # more orders per stem
+        # one lag: the joint test is the test of that lag
+        c1 = compare_profiles(fa, fb; d = 1, few..., c.pooled)
+        @test c1.df == 1 && c1.p == only(c1.p_d)
+        # clusters (two stems per unit; the labels of the two fits are separate) and strata
+        cl = repeat(1:10; inner = 2)
+        cc = compare_profiles(fa, fb; seed = 4, clusters = (cl, cl), strata = (cl .> 5, cl .> 5), few..., c.pooled)
+        @test cc.units == (10, 10) && cc.q_a ≈ c.q_a && 0 < cc.p ≤ 1
+        # a group with far more displaced organs: every test sees it
+        heavy = simulate_stems(GaussianExpTails(0.8); plants = 20, organs = 35, logμκ = 1.9, σκ = 0.15, rng = Xoshiro(43))
+        fh = fit_map(PhyllotaxisModel(heavy.angles; ngrid_ϕ = 8, ngrid_κ = 4, outlier = false, torsion = nothing))
+        ch = compare_profiles(fa, fh; seed = 1, few...)
+        @test ch.p ≤ 0.01 && ch.p_d[1] ≤ 0.01 && ch.lower[1] > 0
+        txt = sprint(show, MIME"text/plain"(), c)
+        @test occursin("seed 4", txt) && occursin("q_3", txt) && occursin("Pr(perm)", txt) && endswith(txt, "p-values: pooled fit")
+        for bad in (
+                (; nperm = 0), (; d = 1:40), (; d = [1, 1]), (; clusters = (1:3, 1:20)), (; clusters = (fill(1, 20), 1:20)), (; strata = (1:3, 1:20)),
+                (; clusters = (cl, cl), strata = (1:20, 1:20)), (; pooled = fa), (; nsamples = 0),
+            )
+            @test_throws ArgumentError compare_profiles(fa, fb; few..., c.pooled, bad...)
+        end
+        @test_throws ArgumentError compare_profiles(fa, subfit(21:40; outlier = true); few...)
+        @test_throws ArgumentError compare_profiles(fa, subfit(21:40; ngrid_κ = 5); few...)
+    end
+
+    @testset "CommitmentTiming: sampled orders re-weighted to other parameters" begin
+        # re-weighted to other values of all the parameters, the samples give the overtakings of samples drawn there
+        x = [collect(range(0.0, 120.0; length = 30)) for _ in 1:8]
+        sim = simulate_stems(LAW; plants = 8, organs = 30, x, logμκ = 1.8, torsion_mean = 0.3, torsion_sd = 0.2, rng = Xoshiro(51))
+        for (kw, δ) in (
+                ((; torsion_x = x), [0.3, -0.3, 0.2, 0.2, -0.2, 0.2, 0.3, 0.4, 0.05, 0.2]),
+                ((; torsion = nothing, outlier = false), [0.3, -0.3, 0.2, 0.2, -0.2, 0.2, 0.3]),
+            )
+            r = fit_map(PhyllotaxisModel(sim.angles; ngrid_ϕ = 16, ngrid_κ = 6, kw...))
+            u2 = r.u .+ δ
+            at(u, seed) = order_posterior(r, u; nsamples = 4000, rng = Xoshiro(seed))
+            none = Vector{Float64}[]
+            x0 = PhyllotaxisTiming._profile_counts(r, at(r.u, 5), [1, 2], [r.u, u2])
+            x2 = PhyllotaxisTiming._profile_counts(r, at(u2, 6), [1, 2], none)
+            @test x0.cd[:, :, 1] ≈ x0.c
+            @test maximum(abs, x0.cd[:, :, 2] .- x2.c) < 0.15
+            @test maximum(abs, x0.c .- x2.c) > 2 * maximum(abs, x0.cd[:, :, 2] .- x2.c) # the parameters do matter
+        end
     end
 
     #############################################################################################################
@@ -1155,10 +1258,12 @@ end
         counts = [pl.c for pl in simulate_counts(Xoshiro(5), [0.1, log(2.5), log(0.6), log(14.0), log(0.2)], 20)]
         work = doc_sandbox(;
             angles_wt = t1.angles, x_wt = t1.x, angles_mutant = t2.angles, x_mutant = t2.x,
+            r_mutant = fit_map(PhyllotaxisModel(t2.angles; torsion_x = t2.x, ngrid_ϕ = 8, ngrid_κ = 4)), # (the grid the sandbox gives r_wt)
             smp_wt = known_samples(LAW, 30, 25, 6), smp_mutant = known_samples(LAW, 30, 25, 12), counts_wt = counts
         )
-        run_blocks!(work, "workflow.md", 1:7; subs = fewer)
-        @test work.cmp.df == 3 && isfinite(work.inf2.Δoff[1].estimate)
+        run_blocks!(work, "workflow.md", 1:8; subs = fewer)
+        @test work.cmp.df == 3 && work.cmp.units == (8, 8) && work.prof_wt.d == 1:4 && isfinite(work.inf2.Δoff[1].estimate)
+        @test work.c isa FitComparison && work.c.df == 4 && work.c_twist.names == ["m_ω", "s_ω"]
         # custom delay laws: the Student t and the Gumbel law, fitted and simulated
         laws = doc_sandbox(; smp = known_samples(LAW, 30, 25, 8), smp_wt = known_samples(LAW, 30, 25, 9), smp_mutant = known_samples(LAW, 30, 25, 10))
         run_blocks!(laws, "custom_laws.md", 1:3)

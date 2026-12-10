@@ -268,6 +268,218 @@ function coeftable(fit::_AnyFit; level::Real = 0.95)
     )
 end
 
+#################################################################################################################
+# comparing two independent fits
+#################################################################################################################
+
+# the parameters compared, one per unconstrained coordinate: the gaps Δ_d = η_{d−1} − η_d (η_0 = 0) for η, then as
+# `coefnames`; their natural values at u
+function _gapnames(m::PhyllotaxisModel)
+    names = _parnames(m)
+    return vcat(["Δ_$d" for d in 1:(m.k)], names[(m.k + 1):end])
+end
+_gapvalues(m::PhyllotaxisModel, u::AbstractVector) = (θ = _constrained(m, u); vcat(softplus.(u[1:(m.k)]), θ[(m.k + 1):end]))
+
+function _check_same_model(ma, mb)
+    (_gapnames(ma) == _gapnames(mb) && ma.grid.angles == mb.grid.angles) ||
+        throw(ArgumentError("the fits are of different models (band, angles, outliers or twist): $(_gapnames(ma)) vs $(_gapnames(mb))"))
+    return nothing
+end
+
+const _COMPARE_BLOCKS = (:η, :κ, :angles, :outlier, :twist, :all)
+function _compare_indices(m::PhyllotaxisModel, parameters)
+    names = _gapnames(m)
+    k, M = m.k, _nalpha(m)
+    blk(r) = collect(r)
+    block(b::Symbol) =
+        b === :η ? blk(1:k) :
+        b === :κ ? blk((k + 1):(k + 2)) :
+        b === :angles ? blk((k + 3):(k + 2 + M)) :
+        b === :outlier ? (_has_outlier(m) ? [k + 3 + M] : throw(ArgumentError("the model has no outlier rate"))) :
+        b === :twist ? (_has_twist(m) ? blk((nmodel(m) + 1):(nmodel(m) + 2)) : throw(ArgumentError("the model has no twist"))) :
+        b === :all ? blk(eachindex(names)) :
+        throw(ArgumentError("parameters: one of $(join(_COMPARE_BLOCKS, ", ")), or parameter names"))
+    function one(p)
+        p isa Symbol && return block(p)
+        i = findfirst(==(string(p)), names)
+        i === nothing || return [i]
+        startswith(string(p), "η_") &&
+            throw(ArgumentError("$(p): the η are compared through their gaps Δ_d = η_{d−1} − η_d (the unconstrained coordinates): give \"Δ_d\" or :η"))
+        throw(ArgumentError("$(p) is not a parameter of the fits (they have $(join(names, ", ")))"))
+    end
+    ix = parameters isa Union{Symbol, AbstractString} ? one(parameters) : reduce(vcat, [one(p) for p in parameters])
+    isempty(ix) && throw(ArgumentError("no parameter to compare"))
+    return unique(ix)
+end
+
+# the score of each stem at the fit: the gradient in u of its log-likelihood (the twist rate integrated over the fit's
+# nodes, nodes below e^-30 of the best left out as in the fit), S × length(u); with clusters (one label per stem), the
+# scores summed within each cluster
+function _stem_scores(fit::_AnyFit, clusters = nothing)
+    m, v = fit.model, fit.u
+    G = nmodel(m)
+    u = v[1:G]
+    p = stem_params(m, u)
+    Jt = params_jacobian(m, u)'
+    nodes = _nodes(fit)
+    rows = _per_stem(m, Float64, Vector{Float64}) do s, fws
+        if nodes === nothing
+            gθ = zeros(G)
+            _stem_ll!(m, p, s, 0.0, fws, gθ)
+            return Jt * gθ
+        end
+        J = length(nodes.ω[s])
+        gs = [zeros(G) for _ in 1:J]
+        ℓ = _node_pass!(zeros(J), nothing, m, p, s, nodes, fws, gs)
+        a = node_logterms(nodes.ω[s], nodes.logw[s], ℓ, v[G + 1], exp(v[G + 2]))
+        keep = a .≥ maximum(a) - 30
+        _, gθ, gt = _combine_nodes(m, v, s, nodes, keep, ℓ[keep], gs[keep])
+        return vcat(Jt * gθ, gt)
+    end
+    Sc = permutedims(reduce(hcat, rows))
+    clusters === nothing && return Sc
+    length(clusters) == size(Sc, 1) || throw(ArgumentError("clusters: one label per stem ($(size(Sc, 1)))"))
+    labels = unique(clusters)
+    return permutedims(reduce(hcat, [vec(sum(Sc[clusters .== c, :]; dims = 1)) for c in labels]))
+end
+
+# covariance of the MAP in u: the Laplace one, H⁻¹, or the sandwich H⁻¹ M H⁻¹ with M the empirical covariance of the
+# stem (or cluster) scores, × S/(S − 1); and the number of independent units S
+function _fit_cov(fit::_AnyFit, covariance::Symbol, clusters)
+    V = _vcov_u(fit)
+    all(isfinite, V) || throw(ArgumentError("a fit's Hessian is not negative definite (not at a maximum): no Laplace covariance"))
+    covariance === :laplace && return V, length(fit.model.data)
+    covariance === :sandwich || throw(ArgumentError("covariance: :laplace or :sandwich"))
+    Sc = _stem_scores(fit, clusters)
+    S = size(Sc, 1)
+    S > 1 || throw(ArgumentError("the sandwich needs at least two stems (or clusters)"))
+    Sc = Sc .- mean(Sc; dims = 1)
+    return Symmetric(V * (S / (S - 1) * (Sc' * Sc)) * V) |> Matrix, S
+end
+
+"""
+    FitComparison
+
+The result of `compare_fits`: the Wald test of the chosen parameters between two independent fits (`chi2`, `df`, `p`),
+and per parameter (`names`) the MAP of each fit (`estimate_a`, `estimate_b`, natural scale), their difference b − a
+with its Laplace interval (`difference`, `lower`, `upper`, at `level`), the z score of the difference on the
+unconstrained scale (`z`, `p_z`), and the larger ratio of posterior to prior sd of the two fits (`prior_ratio`). `Δu`
+and `V`: the difference of the unconstrained parameters and its covariance; `covariance`: `:laplace` or `:sandwich`;
+`units`: the independent units of each fit (stems, or clusters). `coeftable` gives the per-parameter table.
+"""
+struct FitComparison
+    names::Vector{String}
+    estimate_a::Vector{Float64}
+    estimate_b::Vector{Float64}
+    difference::Vector{Float64}
+    lower::Vector{Float64}
+    upper::Vector{Float64}
+    z::Vector{Float64}
+    p_z::Vector{Float64}
+    prior_ratio::Vector{Float64}
+    Δu::Vector{Float64}
+    V::Matrix{Float64}
+    chi2::Float64
+    df::Int
+    p::Float64
+    level::Float64
+    covariance::Symbol
+    units::Tuple{Int, Int}
+end
+
+"""
+    compare_fits(a, b; parameters = :η, covariance = :laplace, clusters = nothing, level = 0.95, ndraws = 4000)
+
+Compare two `PhyllotaxisFit`s of independent groups of stems `a` and `b` (e.g. a control and a treatment), each fitted on
+its own, from their Laplace posteriors. The difference of the unconstrained parameters û_b − û_a is approximately normal
+with covariance V_a + V_b (each `−H⁻¹`, the Laplace covariance, Gaussian in the unconstrained space), so
+`χ² = Δᵀ (V_a + V_b)⁻¹ Δ` on `df` = the number of parameters compared tests that the two groups share them. This is
+the posterior-based Wald statistic of Liu, Li, Yu & Zeng (2022, J. Econometrics 230: 83–113) for two independent
+groups, with the posterior covariance taken from the Laplace approximation instead of posterior draws (their statistic
+T is this χ² plus `df`); `covariance = :sandwich` is their version for a misspecified model. Each group needs only
+its own fit, no fit of the two groups together.
+
+`parameters`: a block, `:η` (the k gaps Δ_d = η_{d−1} − η_d of the log-propensities, the default), `:κ` (`log μκ`,
+`σκ`), `:angles` (`α`), `:outlier` (`π_o`), `:twist` (`m_ω`, `s_ω`) or `:all`; or names, e.g. `["Δ_1", "α"]`, or a
+vector mixing both. The η enter through their gaps, the unconstrained coordinates (`η_d` alone is refused).
+
+Both fits must be of the same model (band k, canonical angles, outliers, twist); they should use the same priors.
+The test is conservative where the prior sets a parameter (`prior_ratio` near 1: the posterior is wider than the
+spread of the MAP across data sets), and calibrated where the data inform it; see the manual (Validation).
+
+`covariance = :sandwich` replaces each fit's Laplace covariance by the robust (sandwich) one, `H⁻¹ M H⁻¹`, with M
+the empirical covariance of the per-stem scores: it does not trust the model's account of how much stems differ, but
+it needs many more independent units than parameters compared and fitted (about ten per parameter): with fewer, it is
+liberal ([§6.10](validation.md#6.10-Comparing-two-groups) of the manual). `clusters = (labels_a, labels_b)`, one
+label per stem of each fit (e.g. the plant), sums the scores within each label first, for stems that are not
+independent (several stretches of one plant).
+
+Returns a `FitComparison`; `coeftable(c)` gives the per-parameter table, `c.p` the joint p-value.
+"""
+function compare_fits(
+        a::_AnyFit, b::_AnyFit; parameters = :η, covariance::Symbol = :laplace, clusters = nothing, level::Real = 0.95,
+        ndraws::Integer = 4000
+    )
+    ma, mb = a.model, b.model
+    _check_same_model(ma, mb)
+    ix = _compare_indices(ma, parameters)
+    ca, cb = clusters === nothing ? (nothing, nothing) : clusters
+    Va, Sa = _fit_cov(a, covariance, ca)
+    Vb, Sb = _fit_cov(b, covariance, cb)
+    Δu = b.u[ix] .- a.u[ix]
+    V = Va[ix, ix] .+ Vb[ix, ix]
+    C = cholesky(Symmetric(V); check = false)
+    issuccess(C) || throw(ArgumentError("the covariance of the difference is not positive definite (too few stems or clusters for the sandwich?)"))
+    chi2 = Δu' * (C \ Δu)
+    df = length(ix)
+    z = Δu ./ sqrt.(diag(V))
+    # natural-scale differences: quantiles of θ_b(u_b) − θ_a(u_a), each u drawn from N(û, V) in the compared block (the
+    # maps from u to the compared values act coordinate by coordinate, so the other coordinates stay at the MAP)
+    rng = Xoshiro(0)
+    blockchol(W) = (F = cholesky(Symmetric(W[ix, ix]); check = false); issuccess(F) ? F.L : Diagonal(sqrt.(max.(diag(W)[ix], 0.0))))
+    La, Lb = blockchol(Va), blockchol(Vb)
+    draw(fit, L) = (u = copy(fit.u); u[ix] .+= L * randn(rng, df); _gapvalues(fit.model, u)[ix])
+    draws = reduce(hcat, [draw(b, Lb) .- draw(a, La) for _ in 1:ndraws])
+    q = (1 - level) / 2
+    ea, eb = _gapvalues(ma, a.u)[ix], _gapvalues(mb, b.u)[ix]
+    ratio = max.(_gap_prior_ratio(a), _gap_prior_ratio(b))[ix]
+    return FitComparison(
+        _gapnames(ma)[ix], ea, eb, eb .- ea, [quantile(r, q) for r in eachrow(draws)], [quantile(r, 1 - q) for r in eachrow(draws)],
+        z, 2 .* ccdf.(Normal(), abs.(z)), ratio, Δu, V, chi2, df, ccdf(Chisq(df), chi2), Float64(level), covariance, (Sa, Sb)
+    )
+end
+
+# posterior sd / prior sd of each compared parameter (the gaps' prior sds are those of the log-normal gaps)
+function _gap_prior_ratio(fit)
+    m = fit.model
+    J = ForwardDiff.jacobian(u -> _gapvalues(m, u), fit.u)
+    sd = sqrt.(max.(diag(J * _vcov_u(fit) * J'), 0.0))
+    psd = vcat([sqrt((exp(s^2) - 1) * exp(2μ + s^2)) for (μ, s) in zip(m.prior.μΔ, m.prior.σΔ)], _prior_sds(m)[(m.k + 1):end])
+    return sd ./ psd
+end
+
+function coeftable(c::FitComparison)
+    p = round(Int, 100 * c.level)
+    return CoefTable(
+        [c.estimate_a, c.estimate_b, c.difference, c.lower, c.upper, c.z, c.p_z, c.prior_ratio],
+        ["fit a", "fit b", "b − a", "Lower $(p)%", "Upper $(p)%", "z", "Pr(>|z|)", "sd / prior sd"], c.names, 7, 6
+    )
+end
+
+function Base.show(io::IO, c::FitComparison)
+    return @printf(io, "FitComparison of %s: χ² = %.2f on %d df, p = %.3g", join(c.names, ", "), c.chi2, c.df, c.p)
+end
+function Base.show(io::IO, ::MIME"text/plain", c::FitComparison)
+    @printf(
+        io, "Comparison of two fits (%s, unconstrained scale): χ² = %.2f on %d df, p = %.3g\n",
+        c.covariance === :laplace ? "Laplace" : "sandwich, $(c.units[1]) and $(c.units[2]) units", c.chi2, c.df, c.p
+    )
+    show(io, MIME"text/plain"(), coeftable(c))
+    pd = c.names[c.prior_ratio .> 0.9]
+    isempty(pd) || print(io, "\n  set mostly by the prior in a fit (sd / prior sd > 0.9; the test is conservative there): ", join(pd, ", "))
+    return nothing
+end
+
 """
     fit_diagnostics(fit; prior_ratio = 0.9, mode_mass = 0.9)
 

@@ -1,7 +1,7 @@
 # A worked analysis
 
 This page walks through a complete analysis, in the order it would be run on real stems: a wild type and a mutant,
-each reconstructed, checked, then compared. The data are simulated, so the estimates of each step can be compared
+each reconstructed and checked, then compared. The data are simulated, so the estimates of each step can be compared
 with the truth. The code is that of `docs/make_workflow.jl`; the method behind each step is
 explained in the following pages.
 
@@ -38,14 +38,12 @@ priors ([The priors](priors.md)): a weak prior on the twist population, in °/mm
 ```julia
 using PhyllotaxisTiming
 
-m = PhyllotaxisModel(angles_wt; torsion_x = x_wt)
-r = fit_map(m)                                     # the longest step: use several threads
-post = order_posterior(r; nsamples = 200)          # the posterior of the order of each stem
-smp = order_samples(post, r.θ.η)                   # its samples, ready for step 2
-dec = decode_orders(r; full = true)                # the single most probable order, spiral and twist (for figures)
+r_wt = fit_map(PhyllotaxisModel(angles_wt; torsion_x = x_wt))  # the longest step: use several threads
+post = order_posterior(r_wt; nsamples = 200)                     # the posterior of the order of each stem
+dec = decode_orders(r_wt; full = true)                           # the most probable order, spiral and twist (figures)
 ```
 
-and the same for the mutant. Below, `smp_wt` and `smp_mutant` are the two groups' `smp`.
+and the same for the mutant, `r_mutant`.
 
 **Check the fit before going on.** Displaying `r` prints the checks of the optimiser (convergence, the gradient at the
 maximum, whether the Hessian is negative definite), the parameters with their Laplace intervals and the ratio of each
@@ -56,15 +54,15 @@ several modes); `fit_diagnostics(r)` returns the same checks as numbers. Then th
   sd 0.75 and 0.62; truth 1.0 ± 0.7), an angular precision ``\log\mu_\kappa \approx 1.84`` (truth 1.85) and 95–97 %
   of golden spirals (truth 95 %). The twist of each stem is sharply determined (figure 2a).
 - **The band is wide enough, mostly.** The model allows displacements up to ``k = 4``. If organs pile up at that edge,
-  the band is too narrow. Here the median stem puts almost nothing there (figure 2b), but a few stems put 2–5 % of
+  the band is too narrow. Here the median stem puts almost nothing there (figure 2b), but a few stems put 2–6 % of
   their organs at ``|d| = 4``: the stems with a very late organ, as expected under tails. In such a case, it is worth
   refitting with a wider band (a `PhyllotaxisPrior` with five gaps instead of four) and checking that the results
   hold; [§3.2](orders.md#3.2-The-band) explains the band.
 - **Look at a few stems.** Most heights are certain; where they are not, the probability is shared between a few
   orders (figure 2c). This is why step 2 works on posterior samples, not on the single most probable order.
 
-*Comparison with the truth:* the most probable order puts 98.6 % (wild type) and 96.3 % (mutant) of the organs on their
-true site, and finds 20.4 % and 34.2 % of the organs displaced, for 20.6 % and 34.8 %. The band check was justified:
+*Comparison with the truth:* the most probable order puts 98.5 % (wild type) and 96.6 % (mutant) of the organs on their
+true site, and finds 20.5 % and 34.2 % of the organs displaced, for 20.6 % and 34.8 %. The band check was justified:
 0.3 % (wild type) and 0.65 % (mutant) of the organs are truly displaced by more than 4.
 
 ![Checks of step 1](figures/w2_step1_checks.png)
@@ -93,8 +91,36 @@ decoded = divergence_angles(o .* (σ .- 1) .* ψ; o)  # figure 3a, solid: the di
 (solid). Shaded: the shuffled blocks (dotted: between touching blocks), each run labelled with its motif (an
 isolated swap reads 2α −α 2α). (b) Posterior
 probability that each organ is displaced, by ``|d|``; on top, the displacements of the most probable order; triangles,
-the organs truly displaced. A partial bar marks an uncertain organ: at organs 3 and 12–14 the most probable order is
-wrong, but the posterior still gives the truth about 0.3.*
+the organs truly displaced. A partial bar marks an uncertain organ: at organs 3, 5, 12 and 14 the most probable order
+is wrong, but the posterior still gives the truth 0.3 to 0.5.*
+
+### Comparing the fits
+
+Did the mutant change the parameters of the angle model? The two fits answer directly:
+
+```julia
+c = compare_fits(r_wt, r_mutant)                            # the gaps of η: are organs displaced more often?
+c_twist = compare_fits(r_wt, r_mutant; parameters = :twist) # the twist of the stems
+compare_fits(r_wt, r_mutant; parameters = [:κ, :angles])    # the angular precision and the share of golden spirals
+```
+
+Each is a Wald test on the Laplace posteriors of the two fits [liu2022posterior](@citep). The propensities are compared
+through their gaps ``\Delta_d = \eta_{d-1} - \eta_d``: smaller gaps mean more frequent displacements.
+
+| parameters | ``\chi^2`` | df | ``p`` |
+|---|---|---|---|
+| gaps of ``\eta`` | 47.3 | 4 | ``1 \times 10^{-9}`` |
+| ``\kappa`` (``\log\mu_\kappa``, ``\sigma_\kappa``) | 0.2 | 2 | 0.88 |
+| share of golden spirals | 0.7 | 1 | 0.40 |
+| outlier rate | 0.8 | 1 | 0.38 |
+| twist (``m_\omega``, ``s_\omega``) | 3.2 | 2 | 0.20 |
+
+The mutant differs in its displacements only: the first gap shrinks from 1.11 to 0.82 (95 % interval of the
+difference −0.41 to −0.17), the second from 1.70 to 1.32. The angular precision, the spirals, the outliers and the
+twist do not differ, as in the truth.
+
+**Reading it.** This test says *that* the orders differ; step 2 says *how*. It is conservative for parameters set
+mostly by the prior (column `sd / prior sd` near 1; [§6.10](validation.md#6.10-Comparing-two-groups)).
 
 ## Step 2: read the overtaking profile
 
@@ -102,27 +128,30 @@ The first result needs no model of timing at all. For each distance ``d``, the *
 probability that an organ is overtaken by the one ``d`` places up the spiral, read directly from the posterior orders:
 
 ```julia
-prof_wt = overtaking_profile(smp_wt)
-prof_mutant = overtaking_profile(smp_mutant)
-cmp = compare_profiles(prof_wt, prof_mutant)       # mutant − wild type, with a Wald test over d = 1, 2, 3
+prof_wt = overtaking_profile(r_wt)
+prof_mutant = overtaking_profile(r_mutant)
+cmp = compare_profiles(r_wt, r_mutant; seed = 1)   # mutant − wild type, with permutation tests over d = 1, 2, 3
 ```
 
-| ``d`` | wild type | mutant | mutant − wild type |
-|---|---|---|---|
-| 1 | 0.094 ± 0.006 | 0.150 ± 0.007 | +0.056 ± 0.009 |
-| 2 | 0.025 ± 0.004 | 0.066 ± 0.005 | +0.040 ± 0.006 |
-| 3 | 0.0097 ± 0.0020 | 0.029 ± 0.004 | +0.019 ± 0.004 |
-| 4 | 0.0038 ± 0.0012 | 0.012 ± 0.002 | |
+| ``d`` | wild type | mutant | mutant − wild type | ``p`` |
+|---|---|---|---|---|
+| 1 | 0.094 ± 0.006 | 0.150 ± 0.007 | +0.055 ± 0.009 | 0.0001 |
+| 2 | 0.027 ± 0.004 | 0.066 ± 0.005 | +0.039 ± 0.006 | 0.0001 |
+| 3 | 0.011 ± 0.002 | 0.030 ± 0.003 | +0.019 ± 0.004 | 0.0002 |
+| 4 | 0.0048 ± 0.0014 | 0.013 ± 0.002 | | |
 
-Wald test over ``d = 1, 2, 3``: ``\chi^2 = 54.3`` on 3 degrees of freedom, ``p \approx 10^{-11}``. Standard errors
-are clustered by stem, the unit of replication.
+Over ``d = 1, 2, 3`` together, ``p = 0.0001``. The p-values come from shuffling the group labels among the stems 9999
+times, so they cannot go lower. The standard errors include the spread between stems and the uncertainty of the fits
+([§5.7](timing.md#5.7-Fit,-uncertainty-and-comparisons)). The result varies slightly from run to run: `seed` makes it
+reproducible, and a larger `nsamples` (orders sampled per stem, 200 by default) reduces the variation. If several stems
+come from one plant, give the plants as `clusters`.
 
 **Why stop at ``d = 3``?** ``q_4`` rests on very few events (about 7 inversions at distance 4 in the wild type), and
 read from the orders it comes out too low. On the simulated data sets of [§6](validation.md) that have tails, it falls
 below the rate of the stems' own true orders every time, by 1 to 4.5 standard errors, while ``q_1`` to ``q_3`` do not.
 An organ overtaken four places up needs displacements near the edge of the band ``|d| \le 4``, where the band and the
-prior of step 1 weigh most. Here, including it would change little (``\chi^2 = 54.6`` on 4 degrees of freedom), so
-``q_4`` is shown in the table but left out of the test (`compare_profiles(a, b; d = 1:3)`, the default).
+prior of step 1 weigh most. Here, including it would change little (``\chi^2 = 40.4`` instead of 40.1), so
+``q_4`` is shown in the table but left out of the test (`d = 1:3`, the default of `compare_profiles`).
 
 ![The overtaking profiles](figures/w3_profiles.png)
 
@@ -135,9 +164,9 @@ places up once in forty. The mutant is more disordered at every distance, but no
 signature of organs committing much later (or earlier) than their turn, rather than of a uniformly less precise
 clock.
 
-*Comparison with the truth:* every estimate is within about one standard error of the profile of the stems' own true
-orders (wild type 0.091, 0.024, 0.009, 0.004; mutant 0.139, 0.057, 0.028, 0.014), and so is the difference (truth
-+0.060, +0.038, +0.020).
+*Comparison with the truth:* every estimate is within two standard errors of the profile of the stems' own true orders
+(wild type 0.091, 0.024, 0.009, 0.004; mutant 0.139, 0.057, 0.028, 0.014). The differences are within one standard
+error of those of the simulated laws (+0.060, +0.038, +0.020).
 
 This comparison is the most robust result of the package: it assumes nothing about the shape of the delay law.
 
@@ -147,11 +176,14 @@ The profile says *how often* organs are overtaken. A delay law says *why*: how p
 how many organs commit out of their turn. Fit three nested laws, from the simplest:
 
 ```julia
+smp = order_samples(post, r_wt.θ.η)                # the posterior orders of step 1
 core = fit_delay_law(smp, GaussianExpTails(:core)) # a Gaussian core only
 late = fit_delay_law(smp, GaussianExpTails(:late)) # plus late organs
 both = fit_delay_law(smp, GaussianExpTails(:both)) # plus late and early organs
 inf = delay_law_inference(smp, both)               # estimates and standard errors, clustered by stem
 ```
+
+and the same for the mutant; below, `smp_wt` and `smp_mutant` are the two groups' `smp`.
 
 These are three variants of the package's default law, a Gaussian core with exponential tails
 ([§5.6](timing.md#5.6-The-delay-law)), each named by the tails it fits (`:early` also exists). It is one hypothesis among others: any
@@ -163,21 +195,21 @@ whether the orders call for tails:
 
 | law | wild type | mutant |
 |---|---|---|
-| `:core` | −49.0 | −70.3 |
-| `:late` | −8.7 | +46.5 |
-| `:both` | +15.6 | +56.3 |
+| `:core` | −55.3 | −74.2 |
+| `:late` | −12.4 | +45.2 |
+| `:both` | +12.3 | +53.9 |
 
-Both groups clearly need tails: adding late organs gains 40 (wild type) and 117 (mutant) units of log-likelihood,
-early organs another 24 and 10. Gains below about 5 would not be meaningful on their own ([§6.5](validation.md#6.5-The-delay-law)).
+Both groups clearly need tails: adding late organs gains 43 (wild type) and 119 (mutant) units of log-likelihood,
+early organs another 25 and 9. Gains below about 5 would not be meaningful on their own ([§6.5](validation.md#6.5-The-delay-law)).
 Before reading the parameters, check that the fitted law reproduces the profile of step 2: in figure 4a, the dashed
-lines go through the dots, so the law's shape is not distorting the data.
+lines stay within the error bars of the dots, so the law's shape is not distorting the data.
 
 The estimates of the `:both` law (± robust se), with the truth:
 
 | | wild type | truth | mutant | truth |
 |---|---|---|---|---|
 | core sd ``\sigma_c`` (plastochron) | 0.41 ± 0.03 | 0.42 | 0.30 ± 0.09 | 0.42 |
-| late, ``P(e > 1)`` | 0.032 ± 0.006 | 0.035 | 0.141 ± 0.018 | 0.113 |
+| late, ``P(e > 1)`` | 0.033 ± 0.006 | 0.035 | 0.141 ± 0.018 | 0.113 |
 | early, ``P(e < -1)`` | 0.038 ± 0.008 | 0.028 | 0.019 ± 0.009 | 0.027 |
 | off time, ``P(\lvert e\rvert > 1)`` | 0.071 ± 0.008 | 0.062 | 0.160 ± 0.014 | 0.140 |
 
@@ -201,13 +233,13 @@ inf2 = delay_law_inference([smp_wt, smp_mutant], sct.shared)           # estimat
 inf2.Δoff                                                              # mutant − wild type off-time fraction
 ```
 
-The likelihood ratio is 1.1 (``p = 0.30``): nothing against a shared core. The shared sd, 0.38 ± 0.05, stays close to
+The likelihood ratio is 1.0 (``p = 0.31``): nothing against a shared core. The shared sd, 0.38 ± 0.05, stays close to
 the wild type's own 0.41, so the wild type does hold the core (if it collapsed far below, the separate fits should be
 reported instead; [§6.6](validation.md#6.6-A-shared-core)). Under the shared core:
 
 | | wild type | mutant | difference | truth |
 |---|---|---|---|---|
-| off time, ``P(\lvert e\rvert > 1)`` | 0.076 ± 0.013 | 0.150 ± 0.011 | +0.074 ± 0.013 | +0.078 |
+| off time, ``P(\lvert e\rvert > 1)`` | 0.076 ± 0.012 | 0.150 ± 0.011 | +0.074 ± 0.013 | +0.078 |
 
 The mutant's off-time fraction comes down from 0.160 to 0.150 (truth 0.140), and the difference between the groups
 matches the truth.
@@ -261,15 +293,15 @@ plant's own, and `relative_plastochron` shows how much the plastochron varies al
 For this experiment, the summary would read:
 
 > The overtaking profile of the mutant is higher than that of the wild type at every distance (``\Delta q_1 =
-> 0.056 \pm 0.009``, ``\Delta q_2 = 0.040 \pm 0.006``, ``\Delta q_3 = 0.019 \pm 0.004``; ``\chi^2_3 = 54.3``), with the
+> 0.055 \pm 0.009``, ``\Delta q_2 = 0.039 \pm 0.006``, ``\Delta q_3 = 0.019 \pm 0.004``; permutation test, ``p = 0.0001``), with the
 > long-range overtakings increased most. Interpreted with a delay law sharing its core between the groups (core sd
-> 0.38 ± 0.05 plastochron, that is 2.9 ± 0.4 h; shared core not rejected, ``p = 0.30``), the mutant has 7.4 ± 1.3
+> 0.38 ± 0.05 plastochron, that is 2.9 ± 0.4 h; shared core not rejected, ``p = 0.31``), the mutant has 7.4 ± 1.3
 > points more organs committing over one plastochron off their turn, mostly late.
 
 And the checks behind it: the fitted parameters, the band edge, the effective sample size of the re-weighting
-(median 193 out of 200 posterior samples per stem in the wild type, 170 in the mutant; [§5.5](timing.md#5.5-Re-weighting-the-reconstructed-orders)), and the
+(median 193 out of 200 posterior samples per stem in the wild type, 169 in the mutant; [§5.5](timing.md#5.5-Re-weighting-the-reconstructed-orders)), and the
 agreement between the fitted law and the profile read from the orders. One wild-type stem has an effective sample
-size of only 17: it is also the stem with the most organs at the edge of the band, so its term is the least precise.
+size of only 19: it is also the stem with the most organs at the edge of the band, so its term is the least precise.
 With one stem in fifty this does not matter; with many, draw more posterior samples or widen the band.
 
 ## Going further

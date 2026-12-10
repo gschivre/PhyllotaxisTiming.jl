@@ -308,11 +308,18 @@ it, within its assumed shape: how precise a typical commitment is, and how many 
 - **The profile without a delay law.** `overtaking_profile(samples)` averages, over each stem's posterior samples,
   the fraction of pairs ``d`` apart that are inverted, and pools the stems, with standard errors clustered by stem.
   It is also a check of the fitted law: the two profiles should agree.
-- **Two groups** (a mutant and its co-segregant wild type). `compare_profiles(a, b)` gives the differences of
-  ``q_d`` by lag, with standard errors and a Wald test over ``q_1, q_2, q_3``; the profiles can come from
-  `overtaking_profile` or from each group's fitted law. Separate laws are compared with one shared law by the
-  difference of their summed ``\Delta\ell`` (a likelihood ratio); the terms of ``A`` cancel, each stem's term being
-  relative to its own group's fit of ``A``.
+- **Two groups** (a mutant and its co-segregant wild type). `compare_profiles(fit_a, fit_b)` tests the difference of
+  ``q_1, q_2, q_3``, together and one by one, by shuffling the group labels among the stems. For this test, one fit of
+  all the stems decodes both groups: two separate fits differ by chance, and would decode the same stems differently.
+  The profiles and their difference are then estimated with each group's own fit, since the common one pulls the two
+  groups towards each other.
+- **The uncertainty of the fit.** The profile depends on the fitted parameters, which are uncertain too. With a fit
+  instead of samples, `overtaking_profile` and `compare_profiles` draw all the parameters ``u'`` from the Laplace
+  posterior and read the profile again at each draw. The orders need not be sampled again: each was drawn together
+  with a spiral, a precision and a twist rate ``z``, and the pair is re-weighted by
+  ``p(y, \sigma, z \mid u') / p(y, \sigma, z \mid \hat u)``. The covariance over the draws adds to the spread between stems.
+- **Two delay laws.** Separate laws are compared with one shared law by the difference of their summed ``\Delta\ell``
+  (a likelihood ratio); the terms of ``A`` cancel, each stem's term being relative to its own group's fit of ``A``.
 - **A shared core.** A group with heavy tails has no identified core sd of its own ([§5.6](timing.md#5.6-The-delay-law)). To still read
   its off-time fraction, fit the groups with **one core sd and their own tails**:
   `fit_delay_law([smp_wt, smp_mutant], GaussianExpTails(:both))`. This states a hypothesis, *the mutant changes the
@@ -350,7 +357,7 @@ it, within its assumed shape: how precise a typical commitment is, and how many 
 `loglik_order_exact(σ, f)` (or `(σ, logg, grid, γ)`); `order_samples(order_posterior(fit; nsamples), fit.θ.η)`,
 `stem_terms(samples, f)`, `relative_loglik(samples, f)` (`stem_terms(samples, logP)` scores any law of the order given
 as ``\sigma \mapsto \log P(\sigma)``); `fit_delay_law`, `delay_law_inference`, `shared_core_test`; the profile:
-`overtaking(f)`, `overtaking_profile(samples)`, `compare_profiles(a, b)`;
+`overtaking(f)`, `overtaking_profile`, `compare_profiles`;
 `simulate_stems(f::DelayLaw; ...)`;
 `flowering_rate`, `fit_flowering`, `plastochron_by_rank`, `plant_plastochron`, `relative_plastochron`,
 `mean_plastochron`, `in_hours`.

@@ -53,6 +53,7 @@ include("Plastochron.jl")
 
 # the propensity model: data, prior, fit and its result
 export PhyllotaxisModel, PhyllotaxisPrior, TorsionPrior, default_torsion_prior, torsion_coordinate, fit_map, PhyllotaxisFit, fit_diagnostics,
+    compare_fits, FitComparison,
     coef, coefnames, vcov, stderror, coeftable, loglikelihood, dof, nobs
 # parameters and prior
 export constrained_parameters, unconstrained_parameters, prior_mean_parameters, prior_mean, rand_priorparameters,
@@ -68,7 +69,7 @@ export simulate_stems, sample_prior, divergence_angles, Golden_angle, Lucas_angl
 export DelayLaw, GaussianExpTails, delay_logpdf, free_parameters, with_free_parameters, reported_parameters,
     nshared_parameters, delay_grid, DELAY_GRID, delay_logdensity, tail_masses, overtaking, loglik_order_exact, order_diagnostics,
     order_samples, stem_terms, relative_loglik, fit_delay_law, delay_law_inference, shared_core_test,
-    overtaking_profile, compare_profiles
+    overtaking_profile, compare_profiles, ProfileComparison
 # plastochron
 export flowering_rate, flowering_cumulative, fit_flowering, plastochron_by_rank, plant_plastochron, tau_posterior,
     relative_plastochron, mean_plastochron, in_hours

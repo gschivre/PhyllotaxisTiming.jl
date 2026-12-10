@@ -24,7 +24,7 @@
 #   of the default law)
 # - `overtaking`: the overtaking profile `q_d = P(site i + d commits before site i)` of a law, the quantity the orders
 #   identify; `overtaking_profile`: the same read directly from the posterior orders, with no delay law;
-#   `compare_profiles`: Wald test of two groups' profiles
+#   `compare_profiles`: the profiles of two groups compared, by permutation (two fits) or by a Wald test (two profiles)
 # - `delay_law_inference`: robust (sandwich, clustered by stem) standard errors of the reported parameters (σc for the
 #   default law), the tail masses and the profile
 # - `shared_core_test`: likelihood ratio of shared parameters (one core sd) for all groups against one set per group
@@ -470,7 +470,7 @@ grid used (`delay_grid(init)` by default).
 For the default law, the variants name the tails to fit: `fit_delay_law(samples, GaussianExpTails(:late))`, or
 `GaussianExpTails(:both, f)` to start from the values of a law `f` (see `GaussianExpTails`).
 
-Given several groups of stems (a vector of `order_samples` results, e.g. a wild type and its mutant), fits one law per
+Given several groups of stems (a vector of `order_samples` results, e.g. a control and a treatment), fits one law per
 group, with the first `nshared_parameters(init)` free parameters shared and the others per group. For the default law
 this is a **shared core sd** with group-specific tails: the hypothesis that the groups differ in their off-time organs,
 not in the precision of a typical commitment, and the way to estimate the tails of a group whose own core is not
@@ -609,9 +609,11 @@ end
 """
     compare_profiles(a, b; d = 1:3)
 
-Wald test of two independent groups' overtaking profiles (each from `overtaking_profile` or the `profile` of
+Wald test of two independent groups' overtaking profiles (each from `overtaking_profile(samples)` or the `profile` of
 `delay_law_inference`), over the lags `d`: `diff` = b − a with its standard errors, χ² with one degree of freedom per
-informative lag, and its p-value. The default stops at d = 3: an overtaking at distance d needs two displacements that
+informative lag, and its p-value. To compare two groups of stems, prefer `compare_profiles(fit_a, fit_b)`, which reads both
+with one fit and tests by permutation: here, profiles read with a fit per group also differ by the chance difference
+of the two fits, which their standard errors do not include. The default stops at d = 3: an overtaking at distance d needs two displacements that
 differ by more than d, so with the default band k = 4 the lag 4 rests on displacements near the edge of the band, where
 the band and the prior of the propensity model weigh most. For groups fitted jointly with a shared core,
 use the `Δprofile` of `delay_law_inference` instead (it accounts for their correlation).
@@ -620,6 +622,323 @@ function compare_profiles(a, b; d = 1:3)
     ia, ib = [findfirst(==(x), a.d) for x in d], [findfirst(==(x), b.d) for x in d]
     (any(isnothing, ia) || any(isnothing, ib)) && throw(ArgumentError("lags $(d) not in both profiles"))
     return _wald(b.q[ib] .- a.q[ia], b.V[ib, ib] .+ a.V[ia, ia], collect(d))
+end
+
+#################################################################################################################
+# overtaking profiles from fits: one group, and two groups compared
+#################################################################################################################
+
+# `ndraws` draws of the parameters u of a fit from its Laplace posterior
+function _laplace_draws(fit, ndraws::Integer, rng::AbstractRNG)
+    ndraws == 0 && return Vector{Float64}[]
+    V = _vcov_u(fit)
+    all(isfinite, V) || throw(ArgumentError("a fit's Hessian is not negative definite: no Laplace draws of its parameters (ndraws = 0 leaves them out)"))
+    L = cholesky(Symmetric(V)).L
+    return [fit.u .+ L * randn(rng, length(fit.u)) for _ in 1:ndraws]
+end
+
+_linear_terms(::Nothing) = nothing
+_linear_terms(ot) = exp.(ot)
+# what log p(angles, order, state | u) reads of the parameters: η, the terms of each κ node, log p(ψ), the law of the rates
+function _joint_params(m, u)
+    p = stem_params(m, u)
+    κ = [exp(p.logμκ + p.σκ * z) for z in m.grid.κ_nodes]
+    G = nmodel(m)
+    return (;
+        p.η, κ, ot = [_linear_terms(_outlier_terms(p.outlier, x)) for x in κ], lnorm = [x - logbesseli(0, x) for x in κ],
+        lψ = collect(Float64, _angle_logprobs(p.α)), rate = (_has_twist(m) ? (u[G + 1], exp(u[G + 2])) : (0.0, Inf)),
+    )
+end
+
+# the sampled (order, state) pairs of stem s: per organ and sample the displacement column and cos(residual) − 1, and
+# per sample the κ node, the index of ψ and the twist rate
+function _joint_samples(fit, s::Int, samples::Vector{Vector{Int}}, states::Vector{NTuple{3, Int}})
+    m = fit.model
+    n, N = length(m.data[s]), length(samples)
+    nodes = _nodes(fit)
+    D, C = zeros(Int, n, N), zeros(n, N)
+    iκ, iψ, ω = zeros(Int, N), zeros(Int, N), zeros(N)
+    for (i, (j, c, q)) in enumerate(states)
+        cmb = _combo(m.grid, c, ntuple(_ -> 0.5, _nalpha(m))) # (its log p(ψ) is not used)
+        ω[i] = nodes === nothing ? 0.0 : nodes.ω[s][j]
+        y = corrected_angles(m, s; ω = ω[i])
+        iκ[i], iψ[i] = q, cmb.j
+        for a in 1:n
+            site = samples[i][a]
+            D[a, i] = site - a + m.k + 1
+            C[a, i] = cos(y[a] - cmb.ϕ - cmb.o * (site - 1) * cmb.ψ) - 1
+        end
+    end
+    return (; D, C, iκ, iψ, ω)
+end
+
+# log p(angles, order, state | u) of each sampled pair, up to a constant of the stem; p = `_joint_params(m, u)`
+_edge(::Nothing, κ, c) = κ * c
+_edge(ot, κ, c) = log(ot[1] * exp(κ * c) + ot[2]) # (the uniform term keeps the sum away from 0)
+function _joint_logp!(l, x, p)
+    n = size(x.D, 1)
+    mω, sω = p.rate
+    @inbounds for i in eachindex(l)
+        q = x.iκ[i]
+        κ, ot = p.κ[q], p.ot[q]
+        v = n * p.lnorm[q] + p.lψ[x.iψ[i]] - 0.5 * ((x.ω[i] - mω) / sω)^2
+        for a in 1:n
+            v += p.η[x.D[a, i]] + _edge(ot, κ, x.C[a, i])
+        end
+        l[i] = v
+    end
+    return l
+end
+
+# per stem of a fit: expected overtakings `c` and pairs `m` at the lags ds; `cd`, the expected overtakings with the
+# samples re-weighted to each parameter draw of `us` (weight p(angles, order, state | u') / p(angles, order, state | û));
+# `ess`, the median effective fraction of the re-weighted samples
+function _profile_counts(fit, post, ds::Vector{Int}, us::Vector{Vector{Float64}})
+    S, T, L = length(post), length(us), length(ds)
+    p0, ps = _joint_params(fit.model, fit.u), [_joint_params(fit.model, u) for u in us]
+    c, m, cd, ess = zeros(S, L), zeros(S, L), zeros(S, L, T), ones(S)
+    Threads.@threads for s in 1:S
+        smp = post[s].samples
+        n, N = length(first(smp)), length(smp)
+        inv_d = zeros(L, N)
+        for i in 1:N
+            pos = invperm(smp[i])
+            for (l, d) in enumerate(ds)
+                inv_d[l, i] = count(pos[j + d] < pos[j] for j in 1:(n - d))
+            end
+        end
+        c[s, :] .= vec(mean(inv_d; dims = 2))
+        m[s, :] .= max.(n .- ds, 0)
+        T == 0 && continue
+        x = _joint_samples(fit, s, smp, post[s].states)
+        l0 = _joint_logp!(zeros(N), x, p0)
+        w, e = zeros(N), zeros(T)
+        for t in 1:T
+            _joint_logp!(w, x, ps[t])
+            w .-= l0
+            w .= exp.(w .- maximum(w))
+            w ./= sum(w)
+            e[t] = 1 / (N * sum(abs2, w))
+            cd[s, :, t] .= inv_d * w
+        end
+        ess[s] = median(e)
+    end
+    low = findall(<(0.2), ess)
+    isempty(low) || @warn "the parameter draws move far from the sampled orders of some stems (effective sample size below 20 %): use more `nsamples`" stems = low
+    return (; c, m, cd, ess)
+end
+
+# the counts of the stems summed within each independent unit (the labels of `clusters`, in order of appearance)
+function _unit_counts(x, clusters)
+    clusters === nothing && return x
+    S = size(x.c, 1)
+    length(clusters) == S || throw(ArgumentError("clusters: one label per stem ($(S))"))
+    ix = [findall(isequal(cl), clusters) for cl in unique(clusters)]
+    add(A) = reduce(vcat, [sum(selectdim(A, 1, i); dims = 1) for i in ix])
+    return (; c = add(x.c), m = add(x.m), cd = add(x.cd), x.ess)
+end
+
+# the profile of the units `ix`: q, its covariance from the spread between units (linearised ratio), and q per draw
+function _unit_profile(x, ix = axes(x.c, 1))
+    U = length(ix)
+    M = vec(sum(view(x.m, ix, :); dims = 1))
+    q = vec(sum(view(x.c, ix, :); dims = 1)) ./ M
+    R = (x.c[ix, :] .- x.m[ix, :] .* q') ./ M'
+    qd = dropdims(sum(view(x.cd, ix, :, :); dims = 1); dims = 1) ./ M
+    return (; q, V = U / max(U - 1, 1) .* (R' * R), qd)
+end
+_drawcov(x) = size(x, 2) > 1 ? cov(x; dims = 2) : zeros(size(x, 1), size(x, 1))
+_sd(V) = sqrt.(max.(diag(V), 0.0))
+_seed(::Nothing) = Int(rand(UInt32))
+_seed(seed::Integer) = Int(seed)
+
+function _profile_from_fit(fit, ds, clusters, nsamples, ndraws, rng)
+    (nsamples > 0 && ndraws ≥ 0) || throw(ArgumentError("nsamples must be positive and ndraws ≥ 0"))
+    post = order_posterior(fit; nsamples, rng)
+    x = _unit_counts(_profile_counts(fit, post, ds, _laplace_draws(fit, ndraws, rng)), clusters)
+    r = _unit_profile(x)
+    V_fit = _drawcov(r.qd)
+    V = r.V .+ V_fit
+    return (; d = ds, r.q, se = _sd(V), V, V_stems = r.V, V_fit), x
+end
+
+"""
+    overtaking_profile(fit; d = 1:4, clusters = nothing, nsamples = 200, ndraws = 1000, seed = nothing)
+
+The overtaking profile of the stems of a `PhyllotaxisFit`, read from `nsamples` posterior orders per stem as by
+`overtaking_profile(samples)`, with the uncertainty of the fit added to its covariance: `V = V_stems + V_fit`. `V_stems` is
+the spread between stems, or between the labels of `clusters` (one per stem, e.g. the plant). `V_fit` is the covariance
+of the profile over `ndraws` draws of all the parameters from the Laplace posterior, the sampled orders re-weighted to
+each draw (`ndraws = 0` leaves it out). `seed` (an integer) makes the result reproducible. Returns (; d, q, se, V,
+`V_stems`, `V_fit`).
+"""
+overtaking_profile(fit::_AnyFit; d = 1:4, clusters = nothing, nsamples::Int = 200, ndraws::Integer = 1000, seed = nothing) =
+    first(_profile_from_fit(fit, collect(Int, d), clusters, nsamples, ndraws, Xoshiro(_seed(seed))))
+
+"""
+    ProfileComparison
+
+The result of `compare_profiles(a, b)` for two fits. Over the lags `d`:
+
+- the tests: `p`, the permutation p-value of the whole profile, and `p_d`, that of each lag alone (not corrected for
+  testing several lags);
+- the estimates: the profiles `q_a` and `q_b`, each read with its own fit, and their difference b − a (`diff`) with its
+  standard error `se` and normal interval (`lower`, `upper`, at `level`).
+
+Also: the statistic `chi2` of the joint test, on `df` informative lags, the difference it tests (`diff_test`, both groups
+read with the pooled fit) and its covariance `V_test`; `nperm`; `units`, the independent units of each group; the `seed`;
+and `pooled`, the fit of the two groups together. `coeftable` gives the table per lag.
+"""
+struct ProfileComparison{F <: PhyllotaxisFit}
+    d::Vector{Int}
+    q_a::Vector{Float64}
+    q_b::Vector{Float64}
+    diff::Vector{Float64}
+    se::Vector{Float64}
+    lower::Vector{Float64}
+    upper::Vector{Float64}
+    level::Float64
+    p_d::Vector{Float64}
+    p::Float64
+    chi2::Float64
+    df::Int
+    diff_test::Vector{Float64}
+    V_test::Matrix{Float64}
+    nperm::Int
+    units::Tuple{Int, Int}
+    seed::Int
+    pooled::F
+end
+
+# the fit of the stems of two fits together, started from the mean of their parameters
+function _pooled_fit(a, b)
+    ma, mb = a.model, b.model
+    (ma.prior == mb.prior && ma.torsion == mb.torsion && (ma.ngrid_ϕ, ma.ngrid_κ) == (mb.ngrid_ϕ, mb.ngrid_κ)) ||
+        throw(ArgumentError("the two fits have different priors or grids: fit both groups with the same ones"))
+    m = PhyllotaxisModel(
+        vcat(ma.data, mb.data), ma.prior; torsion_x = vcat(ma.torsion_x, mb.torsion_x), ma.torsion, ma.outlier, ma.ngrid_ϕ,
+        ma.ngrid_κ, logspace = ma.logspace || mb.logspace
+    )
+    Sa, Sb = length(ma.data), length(mb.data)
+    return fit_map(m; u0 = (Sa .* a.u .+ Sb .* b.u) ./ (Sa + Sb))
+end
+
+# the stratum of each unit, from one label per stem
+function _unit_strata(strata, clusters, S)
+    length(strata) == S || throw(ArgumentError("strata: one label per stem ($(S))"))
+    clusters === nothing && return collect(Any, strata)
+    return map(unique(clusters)) do cl
+        s = unique(strata[findall(isequal(cl), clusters)])
+        length(s) == 1 || throw(ArgumentError("cluster $(cl) has stems in several strata: $(s)"))
+        only(s)
+    end
+end
+
+"""
+    compare_profiles(a, b; d = 1:3, clusters = nothing, strata = nothing, seed = nothing, nperm = 9999, level = 0.95,
+                     nsamples = 200, ndraws = 1000, pooled = nothing)
+
+Compare the overtaking profiles of two independent groups of stems (e.g. a control and a treatment), given the
+`PhyllotaxisFit` of each, over the lags `d`.
+
+The **tests** read both groups with one fit of all their stems, made here, so that the decoding does not depend on the
+group. The group labels are then shuffled `nperm` times among the stems. The same shuffles give the p-value of the
+whole profile (`p`, from the Wald χ² of the difference) and of each lag (`p_d`, from its squared z score; not corrected
+for testing several lags). They are exact, whatever the number of stems, when the stems of the two groups are
+exchangeable. The smallest possible p-value is 1 / (1 + `nperm`).
+
+The **estimates**, the two profiles and their difference b − a, read each group with its own fit, as
+`overtaking_profile(fit)`.
+
+- `nsamples`: the number of posterior orders sampled per stem, for the tests and the estimates. More samples reduce the
+  sampling noise of the result (its change from one `seed` to another).
+- `ndraws`: the number of parameter draws that carry the uncertainty of the fits (0 leaves it out).
+- `clusters = (labels_a, labels_b)`, one label per stem of each fit: the independent units, when several stems come from
+  one plant. The units are shuffled, not the stems.
+- `strata = (labels_a, labels_b)`: shuffle only within each stratum (e.g. the experiment).
+- `seed`: an integer, for a reproducible result. By default it is drawn at random and kept in the result.
+- `pooled`: the fit of the two groups together if it already exists, stems of `a` then `b` (e.g. the `pooled` of a previous
+  comparison), to change the other options without refitting.
+
+The default stops at d = 3: an overtaking at distance d needs two displacements that differ by more than d, so with the
+default band k = 4 the lag 4 rests on displacements near the edge of the band, where the band and the prior of the
+propensity model weigh most.
+
+Returns a `ProfileComparison`; `coeftable(c)` gives the table per lag.
+"""
+function compare_profiles(
+        a::_AnyFit, b::_AnyFit; d = 1:3, clusters = nothing, strata = nothing, seed = nothing, nperm::Integer = 9999,
+        level::Real = 0.95, nsamples::Int = 200, ndraws::Integer = 1000, pooled = nothing
+    )
+    nperm > 0 || throw(ArgumentError("nperm: the number of shuffles, at least 1"))
+    _check_same_model(a.model, b.model)
+    ds = d isa Integer ? [Int(d)] : collect(Int, d)
+    n_min = minimum(length, Iterators.flatten((a.model.data, b.model.data)))
+    (!isempty(ds) && allunique(ds) && all(x -> 1 ≤ x < n_min, ds)) || throw(ArgumentError("d: distinct lags between 1 and $(n_min - 1)"))
+    Sa, Sb = length(a.model.data), length(b.model.data)
+    ca, cb = clusters === nothing ? (nothing, nothing) : clusters
+    seed = _seed(seed)
+    rng = Xoshiro(seed)
+    # the estimates: each group read with its own fit
+    (pa, xa), (pb, xb) = (_profile_from_fit(f, ds, cl, nsamples, ndraws, rng) for (f, cl) in ((a, ca), (b, cb)))
+    Ua, Ub = size(xa.c, 1), size(xb.c, 1)
+    (Ua > 1 && Ub > 1) || throw(ArgumentError("each group needs at least two independent units (it has $(Ua) and $(Ub))"))
+    st = strata === nothing ? fill(1, Ua + Ub) : vcat(_unit_strata(strata[1], ca, Sa), _unit_strata(strata[2], cb, Sb))
+    # the tests: both groups read with the pooled fit
+    if pooled === nothing
+        pooled = _pooled_fit(a, b)
+    else
+        (pooled isa _AnyFit && pooled.model.data == vcat(a.model.data, b.model.data)) ||
+            throw(ArgumentError("pooled: not a fit of the stems of a followed by those of b"))
+        _check_same_model(a.model, pooled.model)
+    end
+    pooled.converged || @warn "the fit of the two groups together did not converge"
+    cl = clusters === nothing ? nothing : vcat([(1, x) for x in ca], [(2, x) for x in cb])
+    _, x = _profile_from_fit(pooled, ds, cl, nsamples, ndraws, rng)
+    isb = [falses(Ua); trues(Ub)]
+    obs = _profile_stat(x, isb, ds)
+    ix = [findall(isequal(s), st) for s in unique(st)]
+    lab, n, n_d = copy(isb), 0, zeros(Int, length(ds))
+    for _ in 1:nperm
+        for i in ix
+            lab[i] = isb[shuffle(rng, i)]
+        end
+        r = _profile_stat(x, lab, ds)
+        n += r.w.chi2 ≥ obs.w.chi2 * (1 - 1.0e-9)
+        n_d .+= r.z2 .≥ obs.z2 .* (1 - 1.0e-9)
+    end
+    Δ, se, z = pb.q .- pa.q, _sd(pa.V .+ pb.V), quantile(Normal(), (1 + level) / 2)
+    return ProfileComparison(
+        ds, pa.q, pb.q, Δ, se, Δ .- z .* se, Δ .+ z .* se, Float64(level), (1 .+ n_d) ./ (1 + nperm), (1 + n) / (1 + nperm),
+        obs.w.chi2, obs.w.df, obs.w.diff, obs.w.V, Int(nperm), (Ua, Ub), seed, pooled
+    )
+end
+
+# the statistics for one labelling of the units: the Wald test of the whole profile, and the squared z score of each
+# lag. One parameter draw re-weights both groups, so what they share of the fit's uncertainty cancels
+function _profile_stat(x, isb, ds)
+    A, B = _unit_profile(x, findall(!, isb)), _unit_profile(x, findall(isb))
+    w = _wald(B.q .- A.q, A.V .+ B.V .+ _drawcov(B.qd .- A.qd), ds)
+    return (; w, z2 = [s > 0 ? (δ / s)^2 : 0.0 for (δ, s) in zip(w.diff, w.se)])
+end
+
+function coeftable(c::ProfileComparison)
+    p = round(Int, 100 * c.level)
+    return CoefTable(
+        [c.q_a, c.q_b, c.diff, c.lower, c.upper, c.p_d],
+        ["fit a", "fit b", "b − a", "Lower $(p)%", "Upper $(p)%", "Pr(perm)"], ["q_$(x)" for x in c.d], 6
+    )
+end
+function Base.show(io::IO, c::ProfileComparison)
+    return @printf(io, "ProfileComparison at d = %s: p = %.3g", join(c.d, ", "), c.p)
+end
+function Base.show(io::IO, ::MIME"text/plain", c::ProfileComparison)
+    @printf(
+        io, "Comparison of two overtaking profiles (%d and %d units): χ² = %.2f, p = %.3g (%d permutations, seed %d)\n",
+        c.units..., c.chi2, c.p, c.nperm, c.seed
+    )
+    show(io, MIME"text/plain"(), coeftable(c))
+    return print(io, "\n  estimates: each group's own fit; p-values: pooled fit")
 end
 
 """

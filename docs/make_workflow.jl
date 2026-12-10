@@ -23,7 +23,7 @@ const W_FLOWERING = [0.1, log(2.5), log(0.6), log(14.0), log(0.2)]
 
 wstage(msg) = isdefined(Main, :KaimonGate) && Main.KaimonGate.progress(msg)
 
-# one group: simulate its stems (internodes 9 → 3 mm), then the analysis of the manual
+# one group: simulate its stems (internodes 9 → 3 mm), fit them on their own, and decode them (step 1)
 function workflow_group(law, seed)
     rng = Xoshiro(seed)
     x = map(1:W_STEMS) do _
@@ -39,26 +39,28 @@ function workflow_group(law, seed)
     wstage("seed $(seed): decoding")
     dec = decode_orders(r; full = true)
     post = order_posterior(r; nsamples = 200, rng = Xoshiro(seed + 1))
-    smp = order_samples(post, r.θ.η)
-    wstage("seed $(seed): delay laws")
+    return (;
+        law, x, sim = (; sim.angles, sim.orders, sim.torsion), fit = r, r.θ, r.θ.m_ω, r.θ.s_ω, r.loglik,
+        dec = [(; d.σ, d.o, d.ψ, d.ω) for d in dec], ρ = [p.ρ for p in post], ω_mean = [p.ω_mean for p in post],
+        ω_sd = [p.ω_sd for p in post], k = m.k, smp = order_samples(post, r.θ.η),
+    )
+end
+
+# the delay laws of one group (step 3), from its order samples
+function workflow_laws(law, smp)
     fits = (
         core = fit_delay_law(smp, GaussianExpTails(:core)),
         late = fit_delay_law(smp, GaussianExpTails(:late)),
         both = fit_delay_law(smp, GaussianExpTails(:both)),
     )
     inf = delay_law_inference(smp, fits.both)
-    prof = overtaking_profile(smp)
     lg = delay_logdensity(fits.both.law)
     ess = map(smp) do s
         lw = [log(s.w[j]) + loglik_order_exact(s.orders[j], lg, DELAY_GRID, 1.0) - s.logA[j] for j in eachindex(s.orders)]
         w = exp.(lw .- maximum(lw))
         sum(w)^2 / sum(w .^ 2 ./ s.w ./ 200)
     end
-    return (;
-        law, x, sim = (; sim.angles, sim.orders, sim.torsion), r.θ, r.θ.m_ω, r.θ.s_ω, r.loglik,
-        dec = [(; d.σ, d.o, d.ψ, d.ω) for d in dec], ρ = [p.ρ for p in post], ω_mean = [p.ω_mean for p in post],
-        ω_sd = [p.ω_sd for p in post], smp, fits, inf, prof, ess, truth_ll = relative_loglik(smp, law), k = m.k,
-    )
+    return (; smp, fits, inf, ess, truth_ll = relative_loglik(smp, law))
 end
 
 # daily cumulative counts of open flowers of each plant of a group, recorded until 3 days without a new flower; every
@@ -98,11 +100,16 @@ function workflow_data(; refit = false)
     !refit && isfile(WCACHE) && return deserialize(WCACHE)
     wt = workflow_group(W_LAWS.wt, 11)
     mutant = workflow_group(W_LAWS.mutant, 12)
-    wstage("comparing the groups")
-    cmp = compare_profiles(wt.prof, mutant.prof)
+    wstage("comparing the fits")
+    cfits = map(b -> compare_fits(wt.fit, mutant.fit; parameters = b), (; η = :η, κ = :κ, angles = :angles, outlier = :outlier, twist = :twist))
+    wstage("comparing the profiles")
+    cmp = compare_profiles(wt.fit, mutant.fit; seed = 1)
+    cmp4 = compare_profiles(wt.fit, mutant.fit; d = 1:4, seed = 1, cmp.pooled)
+    wstage("delay laws")
+    wt, mutant = map(g -> merge(g, workflow_laws(g.law, g.smp), (; prof = overtaking_profile(g.fit; seed = 1))), (wt, mutant))
     sct = shared_core_test([wt.smp, mutant.smp], GaussianExpTails(:both))
     shared_inf = delay_law_inference([wt.smp, mutant.smp], sct.shared)
-    res = (; wt, mutant, cmp, sct, shared_inf)
+    res = (; wt, mutant, cfits, cmp, cmp4, sct, shared_inf)
     serialize(WCACHE, res)
     return res
 end

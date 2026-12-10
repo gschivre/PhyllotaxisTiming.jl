@@ -247,13 +247,13 @@ expected (scores relative to the propensity model, as in [Defining and fitting a
 
 | law (free parameters) | wild type | mutant |
 |---|---|---|
-| fold, inverse Gaussian (2) | −17.6 | +42.5 |
-| default, core and late tail (3) | −8.7 | +46.5 |
-| default, core and both tails (5) | +15.6 | +56.3 |
+| fold, inverse Gaussian (2) | −21.7 | +41.4 |
+| default, core and late tail (3) | −12.4 | +45.2 |
+| default, core and both tails (5) | +12.3 | +53.9 |
 
 The fitted margins (``\mu \approx 0.4`` and ``0.3``) fall outside the range of the approximation: the law reaches for
 a strong skew to make the long overtakings, and the profile shows what it misses (in the wild type,
-``q_3 = 0.005`` against ``0.010`` read from the orders). Since these stems carry early organs by construction, this
+``q_3 = 0.004`` against ``0.011`` read from the orders). Since these stems carry early organs by construction, this
 says nothing about plants: on real stems, the same score and profile decide.
 
 **Beyond this law.** The simplifications above are the place to start for a better law: a margin that varies between

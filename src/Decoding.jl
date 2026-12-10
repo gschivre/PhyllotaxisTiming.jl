@@ -106,9 +106,10 @@ end
     order_posterior(model, u; ω, nsamples = 0, rng, prune = 1e-8)
 
 Exact posterior of the organ order of each stem, summed over the nuisance grid (ϕ, o, ψ, κ node) and the twist rate
-(its quadrature nodes, weighted by the fitted population law). Per stem: (; ρ, samples, `ω_mean`, `ω_sd`), with
+(its quadrature nodes, weighted by the fitted population law). Per stem: (; ρ, samples, states, `ω_mean`, `ω_sd`), with
 ρ[i, d + k + 1] = P(σ[i] = i + d | angles) (the organ observed at position i is canonical organ i + d) and `nsamples`
-exact draws of σ (a nuisance state drawn from its posterior, then σ by forward filtering, backward sampling).
+exact draws of σ (a nuisance state drawn from its posterior, then σ by forward filtering, backward sampling); `states`
+are the nuisance states of the draws, as indices (twist node, combination of (ϕ, o, ψ), κ node).
 States of posterior weight below `prune` are skipped (their mass is renormalised away). From a fit and other
 parameters u (`[model parameters; m_ω; log s_ω]`, as `fit.u`), the rates are integrated over the fit's quadrature
 nodes; from a model and parameters u, `ω` (one rate per stem, degrees per unit of the coordinate) fixes each stem's
@@ -146,7 +147,7 @@ function _order_posterior(m, u, nodes; nsamples::Int = 0, rng::AbstractRNG = Ran
             end
         end
         ρ ./= sum(wts)
-        samples = Vector{Vector{Int}}()
+        samples, drawn = Vector{Vector{Int}}(), NTuple{3, Int}[]
         if nsamples > 0
             cw = cumsum(wts)
             draws = sort([states[min(searchsortedfirst(cw, rand(srng) * cw[end]), length(cw))] for _ in 1:nsamples])
@@ -157,10 +158,11 @@ function _order_posterior(m, u, nodes; nsamples::Int = 0, rng::AbstractRNG = Ran
                 _fill_weights!(fws.perm.w, st.η, fws.C, cb, st.κs[q], n, k, st.ots[q])
                 push!(samples, sample_permutation!(srng, fws.perm, n))
             end
-            shuffle!(srng, samples)
+            ix = shuffle!(srng, collect(1:nsamples))
+            samples, drawn = samples[ix], draws[ix]
         end
         ωm = sum(Pj .* ω)
-        (; ρ, samples, ω_mean = ωm, ω_sd = sqrt(max(sum(Pj .* (ω .- ωm) .^ 2), 0.0)))
+        (; ρ, samples, states = drawn, ω_mean = ωm, ω_sd = sqrt(max(sum(Pj .* (ω .- ωm) .^ 2), 0.0)))
     end
 end
 
