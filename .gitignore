@@ -17,4 +17,3 @@ Manifest-v*.toml
 
 # built manual
 docs/build/
-*.log
