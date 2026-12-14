@@ -111,14 +111,21 @@ function _fixed_fit(m, ωs, u0, options)
     return newton_map((u, order) -> angle_vgh(m, u, ωs, order; cache), u0; options)
 end
 
-# quadrature nodes of every stem's twist rate at the model parameters u
-function _place_nodes(m, u; kw...)
-    p = stem_params(m, map(Float64, u))
-    res = _per_stem(m, Float64) do s, fws
-        stem_nodes(ω -> _stem_ll!(m, p, s, ω, fws), torsion_step(m.torsion_x[s]); kw...)
+# quadrature nodes of every stem's twist rate at v: the model parameters u, or [u; m_ω; log s_ω] (a fit's `u`), whose
+# population law then ranks the modes of each stem (with u alone, the likelihood alone ranks them: the first placement
+# of a fit). Returns the nodes and, per stem, the modes not kept.
+function _place_nodes(m, v::AbstractVector; kw...)
+    G = nmodel(m)
+    length(v) ∈ (G, G + 2) || throw(DimensionMismatch("_place_nodes: $(G) model parameters, or $(G + 2) with the twist hyperparameters"))
+    law = (length(v) == G + 2 ? _law(v, G) : nothing)
+    p = stem_params(m, map(Float64, v[1:G]))
+    R = Tuple{Vector{Float64}, Vector{Float64}, Vector{NTuple{3, Float64}}, Vector{NTuple{3, Float64}}}
+    res = _per_stem(m, Float64, R) do s, fws
+        stem_nodes(ω -> _stem_ll!(m, p, s, ω, fws), torsion_step(m.torsion_x[s]); law, kw...)
     end
-    return TorsionNodes(getindex.(res, 1), getindex.(res, 2), getindex.(res, 3))
+    return TorsionNodes([r[1] for r in res], [r[2] for r in res], [r[3] for r in res]), [r[4] for r in res]
 end
+_law(v, G) = (v[G + 1], exp(v[G + 2]))
 
 # the MAP of a model without twist
 function _fit_no_twist(m, u0, options)
@@ -126,20 +133,22 @@ function _fit_no_twist(m, u0, options)
     return PhyllotaxisFit(m, nf, _stem_values(m, nf.v, nothing), nothing, [_stage(:fit, nf)])
 end
 
-# the MAP with the twist rates integrated out: fit without twist; nodes; fit with each rate at its best mode; nodes;
-# integrated fit (Newton on `twist_vgh`); `recenter` times: nodes at the new fit and refit. The nodes of the fit are kept
-# in the fit (`fit.twist.nodes`).
+# the MAP with the twist rates integrated out: fit without twist; nodes (modes ranked by the likelihood alone); fit with
+# each rate at its best mode; nodes (modes ranked under the law of these rates); integrated fit (Newton on `twist_vgh`);
+# `recenter` times: nodes at the new fit (modes ranked under its population law) and refit. The nodes of the fit are
+# kept in the fit (`fit.twist.nodes`), with the share of each stem's rate posterior that they leave out at the fitted
+# law (`fit.twist.left_out`, from the modes not kept at the last placement).
 function _fit_twist(m, u0, options, recenter::Int, nodes_kw)
     G = nmodel(m)
     nf = _fixed_fit(m, nothing, u0[1:G], options)
     stages = [_stage(:no_twist, nf)]
-    nodes = _place_nodes(m, nf.v; nodes_kw...)
+    nodes, _ = _place_nodes(m, nf.v; nodes_kw...) # (no law yet: the likelihood ranks the modes)
     ωs = [first(md)[1] for md in nodes.modes] # best mode of each stem
     nf = _fixed_fit(m, ωs, nf.v, options)
     push!(stages, _stage(:fixed_rates, nf))
     u = nf.v
-    nodes = _place_nodes(m, u; nodes_kw...)
     v0 = (length(u0) == G + 2 ? vcat(u, u0[(G + 1):end]) : vcat(u, mean(ωs), log(length(ωs) > 1 ? max(std(ωs), 0.1) : 0.1)))
+    nodes, others = _place_nodes(m, v0; nodes_kw...)
     nf = nothing
     for r in 0:recenter
         cache = GradientCache() # (one per fit: it belongs to the nodes)
@@ -148,15 +157,16 @@ function _fit_twist(m, u0, options, recenter::Int, nodes_kw)
         end
         push!(stages, _stage(:integrated, nf))
         v0 = nf.v
-        r < recenter && (nodes = _place_nodes(m, nf.v[1:G]; nodes_kw...))
+        r < recenter && ((nodes, others) = _place_nodes(m, nf.v; nodes_kw...))
     end
     v = nf.v
     p = stem_params(m, v[1:G])
     terms = _per_stem((s, fws) -> _node_terms(m, p, v, s, nodes, fws), m, Float64, Vector{Float64})
     post = [node_posterior(nodes.ω[s], a, nodes.modes[s]) for (s, a) in enumerate(terms)]
+    mω, sω = _law(v, G)
     twist = (;
         ω = getindex.(post, 3), ω_mean = getindex.(post, 1), ω_sd = getindex.(post, 2), mode_mass = getindex.(post, 4),
-        nodes,
+        nodes, left_out = [left_out_mass(nodes.modes[s], others[s], mω, sω) for s in eachindex(others)],
     )
     return PhyllotaxisFit(m, nf, map(logsumexp, terms), twist, stages)
 end
@@ -175,11 +185,14 @@ Hessian from one dual pass over it. Dispatches on the model: with or without out
 Without twist: one Newton fit from `u0` (the prior mean by default). With a twist, each stem's rate is integrated out
 by adaptive quadrature (nodes on the modes of the stem's own likelihood): 1. fit without twist; 2. nodes at that fit,
 rates set to each stem's best mode; 3. fit with these rates fixed; 4. nodes at that fit; 5. Newton on the integrated
-objective in `[u; m_ω; log s_ω]`; then `recenter` times: nodes at the new fit and refit. `nodes_kw` are passed to the
-node placement (e.g. `(; nnodes = 9)`, nodes per mode; `scan`). `u0` has the model parameters only, or the twist
-hyperparameters too (a previous fit's `u`), which then start step 5; by default step 5 starts from the spread of the
-best modes. The nodes are kept in the fit (`fit.twist.nodes`): the functions that integrate the rates at other
-parameters take the fit (e.g. `TransformedLogDensityProblem(fit)`, `stem_loglik(fit, u, s)`).
+objective in `[u; m_ω; log s_ω]`; then `recenter` times: nodes at the new fit and refit. From step 4, the modes of each
+stem are ranked by their posterior mass under the current population law (that of the best modes at step 4, then the
+fitted one), and the heaviest kept until the others hold less than 1 % of it (`stem_nodes`). `nodes_kw` are passed to
+the node placement (e.g. `(; nnodes = 9)`, nodes per mode; `tol`; `scan`). `u0` has the model parameters only, or the
+twist hyperparameters too (a previous fit's `u`), which then start step 5; by default step 5 starts from the spread of
+the best modes. The nodes are kept in the fit (`fit.twist.nodes`): the functions that integrate the rates at other
+parameters take the fit (e.g. `TransformedLogDensityProblem(fit)`, `stem_loglik(fit, u, s)`). `fit.twist.left_out`
+estimates, per stem, the share of its rate posterior at the fitted law that the nodes leave out (see `fit_diagnostics`).
 
 Convergence: each Newton fit stops when no component of the gradient of the log posterior (in the unconstrained
 space) exceeds `g_tol`, or after `iterations` steps (the fit is then reported as not converged). The default `g_tol`
@@ -497,10 +510,12 @@ Checks of a `fit_map` result, as a NamedTuple:
 - `low_stems`: stems whose log-likelihood per organ lies more than 3 robust sd (MAD) below the median (stems the model
   describes poorly: a measurement problem, another phyllotaxis);
 - with a twist, `twist_multimodal`: the stems whose heaviest twist mode has a posterior mass below `mode_mass` (aliases
-  of the twist, integrated over by the fit but worth a look), and `twist_at_edge`: stems with a mode at the edge of the
-  rate scan (widen `nodes_kw = (; scan)`).
+  of the twist, integrated over by the fit but worth a look), `twist_at_edge`: stems with a mode at the edge of the
+  rate scan (widen `nodes_kw = (; scan)`), and `twist_left_out`: stems whose nodes leave out more than `left_out` of
+  their rate posterior at the fitted law (the population law moved after the last placement of the nodes: refit with
+  a larger `recenter`).
 """
-function fit_diagnostics(fit::_AnyFit; prior_ratio::Real = 0.9, mode_mass::Real = 0.9)
+function fit_diagnostics(fit::_AnyFit; prior_ratio::Real = 0.9, mode_mass::Real = 0.9, left_out::Real = 0.05)
     m = fit.model
     pd = _negH_posdef(fit)
     ev = eigvals(Symmetric(-fit.H))
@@ -518,7 +533,9 @@ function fit_diagnostics(fit::_AnyFit; prior_ratio::Real = 0.9, mode_mass::Real 
     fit.twist === nothing && return out
     edge = 25.0 - 1.0 # the default scan reaches ±25 degrees per mean step
     at_edge = findall(s -> any(md -> abs(md[1]) * _step(m, s) > edge, fit.twist.nodes.modes[s]), eachindex(m.data))
-    return (; out..., twist_multimodal = findall(fit.twist.mode_mass .< mode_mass), twist_at_edge = at_edge)
+    lo = get(fit.twist, :left_out, nothing) # (fits made before it was recorded have none)
+    twist_left_out = (lo === nothing ? Int[] : findall(lo .> left_out))
+    return (; out..., twist_multimodal = findall(fit.twist.mode_mass .< mode_mass), twist_at_edge = at_edge, twist_left_out)
 end
 _step(m, s) = (x = m.torsion_x[s]; x[end] / (length(x) - 1))
 
@@ -566,6 +583,7 @@ function Base.show(io::IO, ::MIME"text/plain", fit::_AnyFit)
     if fit.twist !== nothing
         isempty(d.twist_multimodal) || println(io, "  stems with a multimodal twist (heaviest mode < 90 %): ", d.twist_multimodal)
         isempty(d.twist_at_edge) || println(io, "  stems with a twist mode at the edge of the scan: ", d.twist_at_edge)
+        isempty(d.twist_left_out) || println(io, "  stems whose twist nodes leave out > 5 % of the posterior (refit with a larger recenter): ", d.twist_left_out)
     end
     return nothing
 end

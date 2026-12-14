@@ -195,11 +195,11 @@ whether the orders call for tails:
 
 | law | wild type | mutant |
 |---|---|---|
-| `:core` | −55.3 | −74.2 |
-| `:late` | −12.4 | +45.2 |
+| `:core` | −55.1 | −74.4 |
+| `:late` | −12.3 | +45.1 |
 | `:both` | +12.3 | +53.9 |
 
-Both groups clearly need tails: adding late organs gains 43 (wild type) and 119 (mutant) units of log-likelihood,
+Both groups clearly need tails: adding late organs gains 43 (wild type) and 120 (mutant) units of log-likelihood,
 early organs another 25 and 9. Gains below about 5 would not be meaningful on their own ([§6.5](validation.md#6.5-The-delay-law)).
 Before reading the parameters, check that the fitted law reproduces the profile of step 2: in figure 4a, the dashed
 lines stay within the error bars of the dots, so the law's shape is not distorting the data.
@@ -299,7 +299,7 @@ For this experiment, the summary would read:
 > points more organs committing over one plastochron off their turn, mostly late.
 
 And the checks behind it: the fitted parameters, the band edge, the effective sample size of the re-weighting
-(median 193 out of 200 posterior samples per stem in the wild type, 169 in the mutant; [§5.5](timing.md#5.5-Re-weighting-the-reconstructed-orders)), and the
+(median 193 out of 200 posterior samples per stem in the wild type, 170 in the mutant; [§5.5](timing.md#5.5-Re-weighting-the-reconstructed-orders)), and the
 agreement between the fitted law and the profile read from the orders. One wild-type stem has an effective sample
 size of only 19: it is also the stem with the most organs at the edge of the band, so its term is the least precise.
 With one stem in fifty this does not matter; with many, draw more posterior samples or widen the band.

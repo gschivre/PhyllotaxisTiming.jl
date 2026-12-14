@@ -119,41 +119,55 @@ struct TorsionNodes
 end
 
 """
-    stem_nodes(f, step; scan = -25:0.5:25, Δ = 8.0, maxmodes = 4, nnodes = 9, inflate = 1.25, margin = 3.0)
+    stem_nodes(f, step; law = nothing, scan = -25:0.5:25, Δ = 8.0, tol = 0.01, maxmodes = 16, nnodes = 9, inflate = 1.25,
+               margin = 3.0)
 
 Nodes of one stem from its log-likelihood f(ω): scan (degrees per mean step `step`), local maxima within Δ log-units of
-the best (at most `maxmodes`), each refined by golden section, with sd from the curvature (× `inflate`); `nnodes`
-Gauss–Hermite nodes per mode. Returns (ω, logw, modes) for `TorsionNodes`.
+the best, each refined by golden section, with sd from the curvature (× `inflate`); `nnodes` Gauss–Hermite nodes per
+kept mode. Returns (ω, logw, modes, others) for `TorsionNodes`; `others`, the refined modes not kept, as `modes`.
 
-Only the scan maxima within Δ + `margin` of the best scan value are refined: a peak between two scan points can rise
-above its scan value by (h / 2)² / (2 sd²) for a scan step h, which `margin` = 3 covers down to peaks of sd 0.1 per step.
+The modes are ranked by their posterior mass, the Laplace mass of the likelihood under the population law
+`law = (m_ω, s_ω)` (rates per unit of x; `nothing`: a flat law, the mass of the likelihood alone). The heaviest are kept
+until the others hold less than `tol` of the total, at most `maxmodes`: what is left out is what contributes least to
+the stem's integral at that law. The law only chooses the modes; the node weights do not depend on it.
+
+Only the scan maxima within Δ + `margin` of the best scan value (likelihood × law) are refined: a peak between two scan
+points can rise above its scan value by (h / 2)² / (2 sd²) for a scan step h, which `margin` = 3 covers down to peaks
+of sd 0.1 per step.
 """
 function stem_nodes(
-        f, step::Real; scan = -25.0:0.5:25.0, Δ::Real = 8.0, maxmodes::Int = 4, nnodes::Int = 9, inflate::Real = 1.25,
-        margin::Real = 3.0
+        f, step::Real; law = nothing, scan = -25.0:0.5:25.0, Δ::Real = 8.0, tol::Real = 0.01, maxmodes::Int = 16,
+        nnodes::Int = 9, inflate::Real = 1.25, margin::Real = 3.0
     )
     g(t) = f(t / step)
+    # the law in degrees per step; log of a mode's posterior mass from its centre t, sd h and log-likelihood ll
+    lawt = (law === nothing ? nothing : (law[1] * step, law[2] * step))
+    prior(t) = (lawt === nothing ? 0.0 : logpdf(Normal(lawt[1], lawt[2]), t))
+    logmass(t, h, ll) = ll + log(h) + (lawt === nothing ? 0.0 : logpdf(Normal(lawt[1], hypot(lawt[2], h)), t))
     v = [g(t) for t in scan]
+    sv = v .+ prior.(scan)
     cand = [i for i in eachindex(v) if (i == 1 || v[i] ≥ v[i - 1]) && (i == length(v) || v[i] ≥ v[i + 1])]
-    vmax = maximum(v)
-    filter!(i -> v[i] ≥ vmax - Δ - margin, cand)
-    sort!(cand; by = i -> -v[i])
-    modes = NTuple{3, Float64}[]
+    smax = maximum(sv[cand])
+    filter!(i -> sv[i] ≥ smax - Δ - margin, cand)
+    sort!(cand; by = i -> -sv[i])
+    found = NTuple{4, Float64}[] # (centre, sd, log-likelihood, log posterior mass), per step
     for i in cand[1:min(end, 2 * maxmodes)]
         a, b = scan[max(i - 1, 1)], scan[min(i + 1, length(scan))]
         t = scan_rate(g, 1.0; scan = range(a, b; length = 5), tol = 0.002) # golden section on [a, b]
         gt = g(t)
-        any(m -> abs(m[1] - t) < 0.25, modes) && continue
+        any(m -> abs(m[1] - t) < 0.25, found) && continue
         δ = 0.05
         c2 = (g(t + δ) - 2gt + g(t - δ)) / δ^2
-        sd = inflate * min(1 / sqrt(max(-c2, 1.0e-3)), 2.0)
-        push!(modes, (t, sd, gt))
+        sd = min(1 / sqrt(max(-c2, 1.0e-3)), 2.0)
+        push!(found, (t, inflate * sd, gt, logmass(t, sd, gt)))
     end
+    sort!(found; by = m -> -m[4])
+    lm = [m[4] for m in found]
+    share = exp.(lm .- logsumexp(lm))
+    nkeep = min(something(findfirst(≥(1 - tol), cumsum(share)), length(found)), maxmodes)
+    modes, rest = found[1:nkeep], found[(nkeep + 1):end]
+    # mixture weights ∝ Laplace mass of each mode's likelihood; nodes in rate units (per unit of x)
     best = maximum(m -> m[3], modes)
-    filter!(m -> m[3] ≥ best - Δ, modes)
-    sort!(modes; by = m -> -m[3])
-    modes = modes[1:min(end, maxmodes)]
-    # mixture weights ∝ Laplace mass of each mode; nodes in rate units (per unit of x)
     lπ = [m[3] - best + log(m[2]) for m in modes]
     lπ .-= logsumexp(lπ)
     z, w = gausshermite(nnodes; normalize = true)
@@ -165,7 +179,21 @@ function stem_nodes(
         push!(ω, x)
         push!(logw, lπ[r] + log(w[j]) - logq(x))
     end
-    return ω, logw, [(c, h, m[3]) for ((c, h), m) in zip(comps, modes)]
+    perunit(ms) = NTuple{3, Float64}[(m[1] / step, m[2] / step, m[3]) for m in ms]
+    return ω, logw, perunit(modes), perunit(rest)
+end
+
+"""
+    left_out_mass(modes, others, mω, sω)
+
+Laplace estimate of the share of a stem's rate posterior, under the population law N(m_ω, s_ω²), held by `others`, the
+modes `stem_nodes` did not keep (each (centre, sd, log-likelihood), as `modes`).
+"""
+function left_out_mass(modes, others, mω::Real, sω::Real)
+    isempty(others) && return 0.0
+    lm(m) = m[3] + log(m[2]) + logpdf(Normal(mω, hypot(sω, m[2])), m[1])
+    kept, out = logsumexp(map(lm, modes)), logsumexp(map(lm, others))
+    return exp(out - logaddexp(kept, out))
 end
 
 "log terms `a_j = logw_j + ℓ_j + log N(ω_j | m, s)` of one stem's integral; the stem's integrated log-likelihood is logsumexp(a)"

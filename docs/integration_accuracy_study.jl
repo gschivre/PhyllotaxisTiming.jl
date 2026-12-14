@@ -61,7 +61,7 @@ function stage_fit!(cache)
     x, sim, m = example_data()
     ia_log("fit")
     r = fit_map(m)
-    nodes = PF._place_nodes(m, r.u)
+    nodes, _ = PF._place_nodes(m, r.u[1:PF.nmodel(m)]) # (the model parameters alone: modes ranked by the likelihood)
     cache[:fit] = (; r.θ, ω = [first(md)[1] for md in nodes.modes]) # centre of the highest peak of each stem
     return cache
 end

@@ -319,6 +319,30 @@ function _with_workspace(f::F, pool, m, s::Int) where {F}
     end
 end
 
+# g(s, j, fws) for the twist nodes j ∈ idx[s] of every stem, threaded, with a workspace of element type T from the pool:
+# a stem's nodes in tasks of one mode each, so that a stem with many modes does not hold up the pass; the longest tasks
+# first. g writes its results in place, one slot per node.
+function _per_node!(g::F, m, ::Type{T}, nodes::TorsionNodes, idx) where {F, T}
+    pool = _pool(m, T)
+    jobs = Tuple{Int, Vector{Int}}[]
+    for s in eachindex(idx)
+        chunk = length(nodes.ω[s]) ÷ length(nodes.modes[s]) # nodes per mode
+        for r in Iterators.partition(idx[s], chunk)
+            push!(jobs, (s, collect(r)))
+        end
+    end
+    sort!(jobs; by = jb -> -length(m.data[jb[1]]) * length(jb[2]))
+    work(s, r) = _with_workspace(pool, m, s) do s, fws
+        for j in r
+            g(s, j, fws)
+        end
+    end
+    tasks = [Threads.@spawn work(s, r) for (s, r) in jobs]
+    foreach(wait, tasks)
+    return nothing
+end
+_all_nodes(nodes::TorsionNodes) = [collect(eachindex(ω)) for ω in nodes.ω]
+
 #################################################################################################################
 # log posterior, gradient and Hessian
 #################################################################################################################
@@ -528,6 +552,62 @@ function _combine_nodes(m, v, s::Int, nodes::TorsionNodes, keep, ℓ, gs)
     return L, gθ, gt
 end
 
+# the buffers of a Float64 pass over the twist nodes: per stem, the log-likelihood of each node, and (with a cache, in
+# its slots) the active grid points of each node; without a cache, no active points (`nothing`)
+_node_buffers(m, nodes::TorsionNodes, ::Nothing) = ([zeros(length(ω)) for ω in nodes.ω], nothing)
+function _node_buffers(m, nodes::TorsionNodes, cache::GradientCache)
+    S = length(m.data)
+    _prepare!(cache, S)
+    slots = _with_workspace(_pool(m, Float64), m, 1) do _, fws # (the size of the active matrices)
+        [_slots!(cache, s, length(nodes.ω[s]), fws) for s in 1:S]
+    end
+    return first.(slots), last.(slots)
+end
+# the Float64 pass over every twist node at the parameters p: (log-likelihoods, active grid points), per stem and node
+function _float_node_pass(m, nodes::TorsionNodes, p)
+    ℓ = [zeros(length(ω)) for ω in nodes.ω]
+    acts = _with_workspace(_pool(m, Float64), m, 1) do _, fws
+        [[similar(fws.active) for _ in ω] for ω in nodes.ω]
+    end
+    _per_node!(m, Float64, nodes, _all_nodes(nodes)) do s, j, fws
+        ℓ[s][j] = _stem_ll!(m, p, s, nodes.ω[s][j], fws)
+        _active_from!(acts[s][j], fws, m, p, s)
+    end
+    return ℓ, acts
+end
+
+# Σ over stems of the integrated log-likelihood, at v = [u; m_ω; log s_ω] and p = stem_params(m, u)
+function _twist_value(m, nodes::TorsionNodes, v, p)
+    G = nmodel(m)
+    mω, sω = v[G + 1], exp(v[G + 2])
+    ℓ = [zeros(length(ω)) for ω in nodes.ω]
+    _per_node!(m, Float64, nodes, _all_nodes(nodes)) do s, j, fws
+        ℓ[s][j] = _stem_ll!(m, p, s, nodes.ω[s][j], fws)
+    end
+    L = [logsumexp(node_logterms(nodes.ω[s], nodes.logw[s], ℓ[s], mω, sω)) for s in eachindex(ℓ)]
+    return sum(L)
+end
+# the same and its gradient in v (the data part), from one Float64 pass per node; with a cache, the pass is kept in it
+function _twist_grad(m, nodes::TorsionNodes, v, u, p, cache)
+    G = nmodel(m)
+    mω, sω = v[G + 1], exp(v[G + 2])
+    gs = [[zeros(G) for _ in ω] for ω in nodes.ω]
+    ℓ, acts = _node_buffers(m, nodes, cache)
+    _per_node!(m, Float64, nodes, _all_nodes(nodes)) do s, j, fws
+        ℓ[s][j] = _stem_ll!(m, p, s, nodes.ω[s][j], fws, gs[s][j])
+        acts === nothing || _active_from!(acts[s][j], fws, m, p, s)
+    end
+    parts = map(eachindex(ℓ)) do s
+        a = node_logterms(nodes.ω[s], nodes.logw[s], ℓ[s], mω, sω)
+        keep = a .≥ maximum(a) - 30
+        _, gθ, gt = _combine_nodes(m, v, s, nodes, keep, ℓ[s][keep], gs[s][keep])
+        (logsumexp(a), gθ, gt)
+    end
+    cache === nothing || append!(cache.v, v)
+    g = vcat(params_jacobian(m, u)' * sum(q -> q[2], parts), sum(q -> q[3], parts))
+    return sum(first, parts), g
+end
+
 """
     twist_vgh(m, nodes, v, order; cache = nothing)
 
@@ -541,54 +621,36 @@ function twist_vgh(m, nodes::TorsionNodes, v::AbstractVector, order::Int; cache:
     u = v[1:G]
     p = stem_params(m, u)
     lp = w -> model_logprior(m, w[1:G]) + torsion_hyperprior(m.torsion, w[G + 1], w[G + 2])
-    if order == 0
-        L = _per_stem((s, fws) -> logsumexp(_node_terms(m, p, v, s, nodes, fws)), m, Float64, Float64)
-        return (lp(v) + sum(L), nothing, nothing)
-    elseif order == 1
-        cache === nothing || _prepare!(cache, length(m.data))
-        parts = _per_stem(m, Float64, Tuple{Float64, Vector{Float64}, Vector{Float64}}) do s, fws
-            J = length(nodes.ω[s])
-            gs = [zeros(G) for _ in 1:J]
-            if cache === nothing
-                ℓ = _node_pass!(zeros(J), nothing, m, p, s, nodes, fws, gs)
-            else
-                ℓ, acts = _slots!(cache, s, J, fws)
-                _node_pass!(ℓ, acts, m, p, s, nodes, fws, gs)
-            end
-            a = node_logterms(nodes.ω[s], nodes.logw[s], ℓ, v[G + 1], exp(v[G + 2]))
-            keep = a .≥ maximum(a) - 30
-            _, gθ, gt = _combine_nodes(m, v, s, nodes, keep, ℓ[keep], gs[keep])
-            (logsumexp(a), gθ, gt)
-        end
-        cache === nothing || append!(cache.v, v)
-        g = vcat(params_jacobian(m, u)' * sum(q -> q[2], parts), sum(q -> q[3], parts))
-        return (lp(v) + sum(first, parts), g + _grad(lp, v), nothing)
+    order == 0 && return (lp(v) + _twist_value(m, nodes, v, p), nothing, nothing)
+    if order == 1
+        l, g = _twist_grad(m, nodes, v, u, p, cache)
+        return (lp(v) + l, g + _grad(lp, v), nothing)
     end
-    return _twist_vgh2(m, nodes, v, _seed(v), p, lp, (_hit(cache, v) ? cache : nothing))
+    # (the dual width is known at run time only: the result type is asserted for the callers)
+    return _twist_vgh2(m, nodes, v, _seed(v), p, lp, (_hit(cache, v) ? cache : nothing))::Tuple{Float64, Vector{Float64}, Matrix{Float64}}
 end
 # the Hessian pass behind a function barrier (dual width known at run time); the value and the choice of nodes from
 # the Float64 pass (run here, or that of the cache), the derivatives from a dual pass on the kept nodes
 function _twist_vgh2(m, nodes::TorsionNodes, v, vd::Vector{Td}, p, lp, cache) where {Td <: ForwardDiff.Dual}
     G = nmodel(m)
+    S = length(m.data)
     pd = stem_params(m, vd[1:G])
-    dpool = _pool(m, Td)
-    parts = _per_stem(m, Float64, Tuple{Float64, Vector{Td}, Vector{Td}}) do s, fws
-        if cache === nothing
-            J = length(nodes.ω[s])
-            acts = [similar(fws.active) for _ in 1:J]
-            ℓ = _node_pass!(zeros(J), acts, m, p, s, nodes, fws)
-        else
-            ℓ, acts = cache.ℓ[s], cache.active[s]
-        end
-        a = node_logterms(nodes.ω[s], nodes.logw[s], ℓ, v[G + 1], exp(v[G + 2]))
-        keep = a .≥ maximum(a) - 30
-        _, gθ, gt = _with_workspace(dpool, m, s) do _, fwd
-            ωk, ak = nodes.ω[s][keep], acts[keep]
-            gs = [zeros(Td, G) for _ in ωk]
-            ℓd = [_stem_ll!(m, pd, s, ωk[j], fwd, gs[j]; active = ak[j]) for j in eachindex(ωk)]
-            _combine_nodes(m, vd, s, nodes, keep, ℓd, gs)
-        end
-        (logsumexp(a), gθ, gt)
+    ℓ, acts = (cache === nothing ? _float_node_pass(m, nodes, p) : (cache.ℓ, cache.active))
+    a = [node_logterms(nodes.ω[s], nodes.logw[s], ℓ[s], v[G + 1], exp(v[G + 2])) for s in 1:S]
+    keep = [findall(x -> x ≥ maximum(as) - 30, as) for as in a]
+    gs = [[zeros(Td, G) for _ in k] for k in keep]
+    ℓd = [Vector{Td}(undef, length(k)) for k in keep]
+    pos = [zeros(Int, length(ω)) for ω in nodes.ω] # node j of stem s → its slot among the kept
+    for s in 1:S
+        pos[s][keep[s]] = eachindex(keep[s])
+    end
+    _per_node!(m, Td, nodes, keep) do s, j, fwd
+        i = pos[s][j]
+        ℓd[s][i] = _stem_ll!(m, pd, s, nodes.ω[s][j], fwd, gs[s][i]; active = acts[s][j])
+    end
+    parts = map(1:S) do s
+        _, gθ, gt = _combine_nodes(m, vd, s, nodes, keep[s], ℓd[s], gs[s])
+        (logsumexp(a[s]), gθ, gt)
     end
     gd = vcat(params_jacobian(m, vd[1:G])' * sum(q -> q[2], parts), sum(q -> q[3], parts))
     H = _hessian_from(gd) + _hess(lp, v)

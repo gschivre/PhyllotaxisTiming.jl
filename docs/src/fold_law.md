@@ -247,8 +247,8 @@ expected (scores relative to the propensity model, as in [Defining and fitting a
 
 | law (free parameters) | wild type | mutant |
 |---|---|---|
-| fold, inverse Gaussian (2) | −21.7 | +41.4 |
-| default, core and late tail (3) | −12.4 | +45.2 |
+| fold, inverse Gaussian (2) | −21.6 | +41.3 |
+| default, core and late tail (3) | −12.3 | +45.1 |
 | default, core and both tails (5) | +12.3 | +53.9 |
 
 The fitted margins (``\mu \approx 0.4`` and ``0.3``) fall outside the range of the approximation: the law reaches for

@@ -117,7 +117,7 @@ typical data set, so ``\pi_o`` is set by the data.
     |---|---|---|---|---|
     | ``\pi_o`` | — | 2.2 % | 2.3 % | 2.1 % |
     | ``\log\mu_\kappa``, ``\sigma_\kappa`` | 1.70, 0.23 | 1.86, 0.15 | 1.86, 0.15 | 1.85, 0.15 |
-    | overtaking ``q_1, q_2`` (true orders: 0.085, 0.028) | 0.094, 0.034 | 0.090, 0.031 | 0.090, 0.030 | |
+    | overtaking ``q_1, q_2`` (true orders: 0.085, 0.028) | 0.093, 0.034 | 0.090, 0.031 | 0.090, 0.031 | |
 
     Left out, the outliers make the angles look noisier than they are (``\kappa`` 14 % too low, its spread across
     stems too wide), and a few of them are read as swaps. The outlier term removes both, and the prior makes no
@@ -199,7 +199,7 @@ the running example.
 
     | ``\phi`` nodes | median error per stem | worst stem |
     |---|---|---|
-    | 16 | 1.1–1.3 | 3.6–5.0 |
+    | 16 | 1.0–1.1 | 3.6–5.0 |
     | 32 (default) | 0.16–0.17 | 0.30–0.46 |
     | 64 | 0.0002–0.0003 | 0.003–0.02 |
     | 128 | ``10^{-12}\text{–}10^{-10}`` | ``10^{-9}\text{–}10^{-6}`` |
@@ -229,9 +229,9 @@ the running example.
 
     | ``\sigma_\kappa`` | 8 nodes | 16 nodes (default) | 32 nodes |
     |---|---|---|---|
-    | 0.21 (fitted) | 0.00003, 0.0003 | ``< 10^{-6}`` | ``< 10^{-9}`` |
-    | 0.3 | 0.002, 0.013 | ``< 10^{-4}`` | ``< 10^{-7}`` |
-    | 0.5 | 0.05, 0.11 | 0.004, 0.013 | 0.00002, 0.0002 |
+    | 0.21 (fitted) | 0.00004, 0.0004 | ``< 10^{-6}`` | ``< 10^{-9}`` |
+    | 0.3 | 0.002, 0.012 | ``< 10^{-4}`` | ``< 10^{-7}`` |
+    | 0.5 | 0.05, 0.11 | 0.004, 0.012 | 0.00002, 0.0002 |
     | 0.8 | 0.31, 0.75 | 0.08, 0.17 | 0.009, 0.02 |
 
     The default is accurate up to ``\sigma_\kappa \approx 0.5``. Beyond, use 32 nodes.
@@ -241,11 +241,21 @@ the running example.
     [§2.5](angles.md#2.5-The-likelihood-of-one-stem) without its integral over ``\omega``. What is needed is
     ``\int L_s(\omega)\, p(\omega)\, d\omega`` with ``p = \mathcal N(m_\omega, s_\omega^2)``.
 
-    **Nodes.** Scan the rate, find the local maxima of ``\log L_s`` within 8 log-units of the best (at most four),
-    refine each by golden section, and measure its curvature. Each mode ``r`` becomes a Gaussian component (centre
-    ``c_r``, sd ``h_r`` from the curvature, widened by 25 %), with a weight ``\pi_r`` proportional to its Laplace mass.
-    Their mixture ``q_s`` is a proposal that covers every peak. Nine Gauss–Hermite nodes ``z_j`` (weights
-    ``\gamma_j``) are placed on each component: ``\omega_{rj} = c_r + h_r z_j``.
+    **Nodes.** Scan the rate, find the local maxima of ``\log L_s`` within 8 log-units of the best, refine each by
+    golden section, and measure its curvature. Each mode ``r`` becomes a Gaussian component (centre ``c_r``, sd
+    ``h_r`` from the curvature, widened by 25 %), with a weight ``\pi_r`` proportional to its Laplace mass. Their
+    mixture ``q_s`` is a proposal that covers every peak. Nine Gauss–Hermite nodes ``z_j`` (weights ``\gamma_j``) are
+    placed on each component: ``\omega_{rj} = c_r + h_r z_j``.
+
+    **Which modes.** Most stems have one mode, but a stem whose orders are ambiguous can have a dozen: each alternative
+    decoding of its spiral fits another twist. Placing nodes on all of them would cost a dozen times the work of that
+    stem, for modes that contribute nothing to the integral. The modes are therefore ranked by their contribution to
+    the integral, the Laplace mass of ``L_s\, p`` around each, ``\propto L_s(c_r)\, h_r\, \mathcal N(c_r \mid m_\omega,
+    s_\omega^2 + h_r^2)``, under the population law of the current fit, and the heaviest are kept until the others hold
+    less than 1 % of the total. Ranked by the likelihood alone, a stem can instead keep modes far in the tail of
+    ``p``, which carry no mass, and lose a mode near ``m_\omega`` that carries most of it. The law only chooses the
+    modes; it does not enter the node weights below. What the rule leaves out is at most 1 % of the stem's posterior at
+    the law of the placement, and ranking by mass makes it as small as it can be for the number of modes kept.
 
     **Weights.** Write the integral against the proposal and apply the Gauss–Hermite rule to each component:
     ```math
@@ -260,21 +270,22 @@ the running example.
 
     **Accuracy.** On the 40 stems of the running example, at their fitted parameters, each stem's integral was
     compared with a brute-force sum over a fine grid of rates (step 0.005 °/mm), for the fitted population law and three
-    others (sd doubled, sd halved, mean shifted by 0.5 °/mm). 38 stems have one mode, one has two and one has four. The
-    highest peak of a stem has an sd of 0.04 °/mm (median; 0.03–0.06), against ``s_\omega = 0.65`` °/mm for the
+    others (sd doubled, sd halved, mean shifted by 0.5 °/mm). 39 stems have one mode and one has two. The
+    highest peak of a stem has an sd of 0.04 °/mm (median; 0.03–0.07), against ``s_\omega = 0.64`` °/mm for the
     population law: 16 times narrower.
 
     | rule | median error per stem | worst stem |
     |---|---|---|
-    | adaptive, 5 nodes per mode | 0.02 | 0.18–0.22 |
-    | adaptive, 9 nodes per mode (default) | 0.0007–0.0008 | 0.04–0.06 |
-    | adaptive, 15 nodes per mode | ``2\text{–}3 \times 10^{-5}`` | 0.005–0.007 |
-    | Gauss–Hermite on the population law, 32 nodes | 0.2–2.3 | 0.6–11 |
-    | Gauss–Hermite on the population law, 128 nodes | 0.1–0.8 | 0.4–3.4 |
+    | adaptive, 5 nodes per mode | 0.02 | 0.12–0.33 |
+    | adaptive, 9 nodes per mode (default) | 0.0007–0.0009 | 0.02–0.13 |
+    | adaptive, 15 nodes per mode | ``2\text{–}3 \times 10^{-5}`` | 0.006–0.08 |
+    | Gauss–Hermite on the population law, 32 nodes | 0.2–2.2 | 0.6–11 |
+    | Gauss–Hermite on the population law, 128 nodes | 0.1–0.7 | 0.4–3.4 |
 
-    Errors are in log-likelihood units; the ranges run over the four population laws. The adaptive rule is equally
-    accurate for the four population laws, as the derivation says. Its residual error comes from peaks that are not
-    quite Gaussian, and more nodes per mode remove it. A rule placed on the population law misses the sharp peaks
+    Errors are in log-likelihood units; the ranges run over the four population laws. For a typical stem the adaptive
+    rule is equally accurate for the four population laws, as the derivation says. Its residual error comes from
+    peaks that are not quite Gaussian, and more nodes per mode remove it. The worst stem varies more across the laws:
+    its modes are chosen under the fitted law, and a law far from it can give weight to a mode that was left out. A rule placed on the population law misses the sharp peaks
     even with 128 nodes.
 
     **Why 9 nodes.** On 60 simulated stems of 45 organs, going from 5 to 9 nodes per mode left the estimates where

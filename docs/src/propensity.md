@@ -81,8 +81,8 @@ s_\omega`` and the outlier probability ``\pi_o``) are fitted by maximum a poster
   excluded). Timing laws are compared with the propensity model and with each other by ``\Delta\ell``
   ([§5.5](timing.md#5.5-Re-weighting-the-reconstructed-orders)).
 - **Cost.** The work grows in proportion to the number of stems and of nuisance nodes (`ngrid_ϕ` × `ngrid_κ` ×
-  twist nodes, [§2.6](angles.md#2.6-Integrating-out-the-unknowns-of-each-stem)). The stems are shared out between threads, so start Julia with several
-  (`julia -t auto`).
+  twist nodes, [§2.6](angles.md#2.6-Integrating-out-the-unknowns-of-each-stem)). The stems, and the twist peaks of a
+  stem with several, are shared out between threads, so start Julia with several (`julia -t auto`).
 
 Figure 1 shows the fitted costs of the running example, and the orders they reconstruct.
 
@@ -105,7 +105,11 @@ parameters, ``(m_\omega, \log s_\omega)`` included:
 4. place the nodes again;
 5. fit the integrated objective.
 
-It then optionally places the nodes once more and refits (`recenter`).
+It then places the nodes once more and refits (`recenter`, once by default). A stem whose likelihood has many peaks
+gets nodes only on those that matter to its integral, ranked under the current population law of the twist (from
+step 4); the law decides where the nodes go, not what they compute. `fit.twist.left_out` estimates, per stem, the share
+of the posterior of its rate that the nodes leave out at the fitted law, and `fit_diagnostics` lists the stems where
+it exceeds 5 % (the law moved after the last placement: refit with a larger `recenter`).
 
 ## 4.6 Why not stop here
 

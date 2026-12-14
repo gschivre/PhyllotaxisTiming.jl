@@ -176,7 +176,7 @@ function run_plackett_luce(; β = 0.34, βs = 0.2:0.04:0.6, seed = 5001, nsample
     rng = Xoshiro(seed)
     x = stem_coordinates(rng)
     orders = [pl_order(rng, NORGANS, GumbelDelay(β)) for _ in 1:NSTEMS]
-    sims = [AL._simulate_angles(rng, σ, x[s]; KAPPA..., α = 0.95, outlier = 0.0, torsion_mean = TWIST.mean, torsion_sd = TWIST.sd) for (s, σ) in enumerate(orders)]
+    sims = [AL._simulate_angles(rng, σ, x[s]; KAPPA..., α = (0.95,), angles = (PF.Golden_angle, PF.Lucas_angle), outlier = 0.0, torsion_mean = TWIST.mean, torsion_sd = TWIST.sd) for (s, σ) in enumerate(orders)]
     m = PhyllotaxisModel([z.y for z in sims]; torsion = TPRIOR, torsion_x = x)
     r = fit_map(m)
     θ = r.θ

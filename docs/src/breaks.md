@@ -117,18 +117,18 @@ rate, 2 %). (b) Each stem's posterior probability of at least one break, against
 |---|---|---|
 | true reversals (stems with one or more) | 0 | 33 (25 stems) |
 | stems with P(≥ 1 break) > 0.5 | 0 of 40 | 22 of the 25, none of the other 15 |
-| reversals placed within one organ | | 22 of 33 |
-| break rate: posterior mean (95 % interval) | 0.06 % (0–0.23 %) | 1.84 % (1.19–2.61 %); true 2 % |
+| reversals placed within one organ | | 24 of 33 |
+| break rate: posterior mean (95 % interval) | 0.06 % (0–0.23 %) | 1.90 % (1.27–2.66 %); true 2 % |
 
-Of the 11 reversals not placed, 8 lie within 8 organs of an end of the stem or within 2 organs of another reversal,
+Of the 9 reversals not placed, 7 lie within 8 organs of an end of the stem or within 2 organs of another reversal,
 where a part has few organs.
 
 **result** — ignoring, the reversals bias the usual fit of the mutant gives:
 
 | | wild type | mutant |
 |---|---|---|
-| organs decoded as displaced (true) | 21.8 % (21.5 %) | 28.2 % (21.7 %) |
-| fitted κ (true about 6.4) | 6.7 | 5.2 |
+| organs decoded as displaced (true) | 21.8 % (21.5 %) | 28.4 % (21.7 %) |
+| fitted κ (true about 6.4) | 6.7 | 5.3 |
 
 The angles after a reversal are read as extra permutations and noisier measurements: a mutant that reverses its spiral
 looks like one that permutes its organs more. The break rates tell the two apart.

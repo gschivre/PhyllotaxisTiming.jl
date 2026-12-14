@@ -65,10 +65,10 @@ One data set of 60 stems of 45 organs per value of ``s``, with the same orders, 
 
 | ``s`` (per site) | fitted ``\kappa`` | displaced organs, decoded (true) | displaced by 2 or more, decoded (true) |
 |---|---|---|---|
-| 0° | 6.4 | 18.8 % (19.0 %) | 2.5 % (2.7 %) |
-| 10° | 4.4 | 18.9 % (19.0 %) | 2.2 % (2.7 %) |
-| 15° | 3.8 | 22.1 % (19.0 %) | 3.9 % (2.7 %) |
-| 20° | 3.5 | 25.7 % (19.0 %) | 5.1 % (2.7 %) |
+| 0° | 6.4 | 18.9 % (19.0 %) | 2.5 % (2.7 %) |
+| 10° | 4.4 | 19.0 % (19.0 %) | 2.3 % (2.7 %) |
+| 15° | 3.8 | 21.8 % (19.0 %) | 3.8 % (2.7 %) |
+| 20° | 3.6 | 26.0 % (19.0 %) | 5.2 % (2.7 %) |
 
 **What we find.**
 
@@ -119,8 +119,8 @@ against true.*
 
 - **The posterior is calibrated** (figure 2a): the points lie on the diagonal. This is what makes its samples a sound
   input for [§5](timing.md).
-- **The most probable order is right for 98 % of the positions.** Displacements of ±1 and ±2 are recovered in 87–96 %
-  of cases, and the rare displacements of ±3 and ±4 in 64–71 % (figure 2b). When the single best order is wrong, the
+- **The most probable order is right for 98 % of the positions.** Displacements of ±1 and ±2 are recovered in 86–96 %
+  of cases, and the rare displacements of ±3 and ±4 in 63–69 % (figure 2b). When the single best order is wrong, the
   posterior usually shares its probability between it and the true order. This is why step 2 uses the posterior
   samples, not the best order alone.
 
@@ -136,13 +136,13 @@ far can the parameters of the fitted law be trusted?
 | scenario | | ``q_1`` | ``q_2`` | ``q_3`` |
 |---|---|---|---|---|
 | no tails | truth | 0.046 | 0.0004 | 0.0000 |
-| | from the orders | 0.038, 0.049, 0.047 (± 0.004) | 0.0009, 0.0004, 0.0007 (± 0.0005) | ≤ 0.0002 |
+| | from the orders | 0.038, 0.049, 0.047 (± 0.004) | 0.0010, 0.0005, 0.0009 (± 0.0005) | ≤ 0.0003 |
 | | fitted law | 0.038, 0.049, 0.046 | 0.0008, 0.0006, 0.0007 | 0.0000 |
 | light tails | truth | 0.087 | 0.024 | 0.011 |
-| | from the orders | 0.087, 0.089, 0.087 (± 0.005) | 0.025, 0.025, 0.024 (± 0.003) | 0.012, 0.011, 0.008 (± 0.002) |
+| | from the orders | 0.087, 0.089, 0.088 (± 0.005) | 0.026, 0.026, 0.024 (± 0.003) | 0.013, 0.012, 0.008 (± 0.002) |
 | | fitted law | 0.082, 0.087, 0.085 | 0.022, 0.023, 0.022 | 0.010, 0.010, 0.007 |
 | heavy tails | truth | 0.183 | 0.075 | 0.032 |
-| | from the orders | 0.186, 0.191, 0.189 (± 0.006) | 0.077, 0.077, 0.088 (± 0.005) | 0.030, 0.028, 0.034 (± 0.003) |
+| | from the orders | 0.187, 0.191, 0.189 (± 0.006) | 0.078, 0.078, 0.089 (± 0.005) | 0.031, 0.030, 0.035 (± 0.003) |
 | | fitted law | 0.184, 0.186, 0.184 | 0.072, 0.071, 0.076 | 0.027, 0.026, 0.031 |
 
 - **The profile is recovered in every scenario.** Most of the scatter between replicates is real: each replicate's
@@ -152,7 +152,7 @@ far can the parameters of the fitted law be trusted?
   the off-time fraction but leaves the profile where it is.
 - **The fitted law can miss the longest overtakings.** For heavy tails, the fitted law's ``q_3`` is below the rate in
   each replicate's own true orders by 0.006–0.008 (2 to 3 standard errors), while the profile read from the orders is
-  not: the exponential tails do not quite fit the longest displacements. The two profiles differ by 0.002–0.003 there,
+  not: the exponential tails do not quite fit the longest displacements. The two profiles differ by 0.004–0.005 there,
   which is the check of [§5.7](timing.md#5.7-Fit,-uncertainty-and-comparisons).
 
 **The parameters of the fitted law.**
@@ -169,8 +169,8 @@ Truth, then the `:both` fits of the three replicates (the readings of [§5.6](ti
 | scenario | ``\sigma_c`` | ``P(e > 1)`` | ``P(e < -1)`` | ``P(\lvert e\rvert > 1)`` | tails gain (``\Delta\ell``) |
 |---|---|---|---|---|---|
 | no tails | 0.42 → 0.32, 0.39, 0.37 | 0.009 → 0.010, 0.029, 0.033 | 0.009 → 0.008, 0.002, 0.001 | 0.017 → 0.018, 0.031, 0.034 | 1.6, 0.2, 0.4 |
-| light tails | 0.42 → 0.41, 0.41, 0.38 | 0.035 → 0.043, 0.045, 0.043 | 0.030 → 0.018, 0.021, 0.026 | 0.065 → 0.061, 0.065, 0.069 | 129, 125, 96 |
-| heavy tails | 0.39 → 0.01, 0.01, 0.01 | 0.086 → 0.105, 0.106, 0.113 | 0.110 → 0.110, 0.111, 0.103 | 0.197 → 0.215, 0.218, 0.216 | 70, 57, 75 |
+| light tails | 0.42 → 0.41, 0.41, 0.38 | 0.035 → 0.043, 0.045, 0.043 | 0.030 → 0.018, 0.021, 0.026 | 0.065 → 0.061, 0.066, 0.069 | 126, 127, 99 |
+| heavy tails | 0.39 → 0.01, 0.01, 0.01 | 0.086 → 0.105, 0.106, 0.113 | 0.110 → 0.110, 0.112, 0.104 | 0.197 → 0.215, 0.218, 0.216 | 71, 57, 76 |
 
 **What we find**, from the most to the least robust:
 
@@ -179,7 +179,7 @@ Truth, then the `:both` fits of the three replicates (the readings of [§5.6](ti
    fit is too flexible here ([§5.6](timing.md#5.6-The-delay-law)). In two replicates it puts nearly every site in a short "tail" (mean
    0.2 plastochron) that only reshapes the core, and its off-time fraction drifts to 0.031–0.034, about one standard
    error (0.015) above the truth. When the tails gain little, read the `:core` fit.
-2. **Real tails are found without doubt.** For both tailed laws, the tails add 57 to 129 units.
+2. **Real tails are found without doubt.** For both tailed laws, the tails add 57 to 127 units.
 3. **The off-time fraction ``P(|e| > 1)`` is reliable only for light tails.** It is recovered within its standard
    error for the light-tailed law. For the heavy-tailed law it is about 0.02 too high in all three replicates (about
    2 se): a 10 % overestimate when a fifth of the organs are off time. Without tails it drifts (point 1).
@@ -219,23 +219,23 @@ Truth, then the shared-core fit of each replicate (estimate ± se):
 | replicate | shared ``\sigma_c`` | off-time, light tails | off-time, heavy tails | difference | likelihood ratio (``p``) |
 |---|---|---|---|---|---|
 | truth | 0.42 and 0.39 | 0.065 | 0.197 | 0.132 | |
-| 1 | 0.40 ± 0.02 | 0.062 ± 0.006 | 0.200 ± 0.010 | 0.138 ± 0.012 | 2.7 (0.10) |
-| 2 | 0.41 ± 0.02 | 0.066 ± 0.006 | 0.203 ± 0.011 | 0.137 ± 0.012 | 2.3 (0.13) |
-| 3 | 0.01 ± 0.001 | 0.093 ± 0.013 | 0.216 ± 0.010 | 0.123 ± 0.016 | 2.2 (0.14) |
+| 1 | 0.40 ± 0.02 | 0.062 ± 0.006 | 0.201 ± 0.010 | 0.138 ± 0.012 | 2.8 (0.10) |
+| 2 | 0.41 ± 0.02 | 0.066 ± 0.006 | 0.203 ± 0.011 | 0.137 ± 0.012 | 2.2 (0.14) |
+| 3 | 0.01 ± 0.001 | 0.093 ± 0.013 | 0.216 ± 0.010 | 0.123 ± 0.016 | 2.2 (0.13) |
 
 With separate fits ([§6.5](validation.md#6.5-The-delay-law)), the heavy-tailed off-time fraction was 0.215–0.218 and the difference
-0.148–0.154.
+0.147–0.154.
 
 For comparison, the difference between the two groups' profiles (heavy minus light, truth 0.096, 0.052, 0.021) read
-from the orders, with no delay law: 0.100, 0.102, 0.102 for ``q_1`` (± 0.008), 0.052, 0.052, 0.064 for ``q_2``
-(± 0.006) and 0.018, 0.017, 0.026 for ``q_3`` (± 0.003), with a Wald χ² of 171 to 191 on 3 degrees of freedom
+from the orders, with no delay law: 0.100, 0.102, 0.102 for ``q_1`` (± 0.008), 0.052, 0.052, 0.065 for ``q_2``
+(± 0.006) and 0.018, 0.018, 0.027 for ``q_3`` (± 0.003), with a Wald χ² of 170 to 189 on 3 degrees of freedom
 (`compare_profiles`). The joint fit gives the same, even in replicate 3 (0.099, 0.053, 0.024).
 
 **What we find.**
 
 - **When the light-tailed group holds the core, the shared core removes the bias** (replicates 1 and 2). The shared
   ``\sigma_c`` (0.40–0.41) lies between the two true cores. The heavy-tailed off-time fraction falls from 0.215–0.218 to
-  0.200–0.203, for 0.197, and the difference between the groups is recovered within its standard error.
+  0.201–0.203, for 0.197, and the difference between the groups is recovered within its standard error.
 - **The likelihood ratio does not reject the shared core**, even though the true cores differ by 0.03. A difference
   this small is beyond what 60 stems can detect, and it does no visible harm to the estimates.
 - **It can fail, and this can be seen** (replicate 3). There the shared core collapses as well, and the light-tailed
@@ -331,10 +331,10 @@ scored both ways.
 **What we find.**
 
 - **The two agree.** For the laws the data do not reject outright (``\beta`` from 0.32 to 0.48), the summed error is
-  at most 0.14 with the default 200 samples, and a typical stem is off by 0.01. Both curves peak at the same ``\beta``,
+  at most 0.11 with the default 200 samples, and a typical stem is off by 0.01. Both curves peak at the same ``\beta``,
   next to the truth.
 - **Far from the truth, the error grows.** For laws much narrower than the truth, the weights become uneven: at
-  ``\beta = 0.2``, rejected by 165 units, 200 samples are off by 2 (too low), and 2000 samples by 0.3. Such laws are
+  ``\beta = 0.2``, rejected by 167 units, 200 samples are off by 1.0 (too low), and 2000 samples by 0.3. Such laws are
   rejected anyway, so fits and comparisons are not affected.
 - **The limits of the check.** It is one data set and one family of laws, whose tail is on the early side only. It
   tests the re-weighting itself, not the choice of the delay law.

@@ -516,6 +516,17 @@ end
         m = PhyllotaxisModel(TWIST.angles[1:2]; ngrid_ϕ = 4, ngrid_κ = 3, torsion = nothing)
         ud = AL._seed(prior_mean_parameters(m))
         @inferred Union{Tuple{eltype(ud), Nothing}, Tuple{eltype(ud), Vector{eltype(ud)}}} AL._data_value_grad(m, ud, nothing, true)
+        # the twist: the placement of the nodes, and the passes over them (threaded by mode) at each order; the order is a
+        # run-time flag (a small union), the Hessian pass behind a function barrier is inferred on its own
+        mt = PhyllotaxisModel(TWIST.angles[1:3]; ngrid_ϕ = 4, ngrid_κ = 3, torsion = TorsionPrior(), torsion_x = :position)
+        ut = prior_mean_parameters(mt)[1:AL.nmodel(mt)]
+        vt = [ut; 0.5; 0.0]
+        nodes, _ = @inferred Tuple{AL.TorsionNodes, Vector{Vector{NTuple{3, Float64}}}} AL._place_nodes(mt, vt)
+        TV = Union{Tuple{Float64, Nothing, Nothing}, Tuple{Float64, Vector{Float64}, Nothing}, Tuple{Float64, Vector{Float64}, Matrix{Float64}}}
+        for order in 0:2
+            @inferred TV AL.twist_vgh(mt, nodes, vt, order)
+        end
+        @inferred AL._twist_vgh2(mt, nodes, vt, AL._seed(vt), AL.stem_params(mt, ut), w -> 0.0, nothing)
     end
 
     @testset "Canonical angles: one, two (default) or more, stick-breaking prior" begin
@@ -571,8 +582,8 @@ end
         # value is a Float64 path, so ForwardDiff cannot run through it)
         mt3 = PhyllotaxisModel(TWIST.angles[1:3], p3; ngrid_ϕ = 8, ngrid_κ = 4, torsion = TorsionPrior(mt = 0.0, st = 10.0, νt = 4.0, τt = 5.0), torsion_x = :position)
         u3 = prior_mean_parameters(mt3)[1:AL.nmodel(mt3)]
-        nd3 = AL._place_nodes(mt3, u3)
         v3 = [u3; 3.5; log(2.5)]
+        nd3, _ = AL._place_nodes(mt3, v3)
         _, g3, H3 = AL.twist_vgh(mt3, nd3, v3, 2)
         E = Matrix(1.0I, length(v3), length(v3))
         h = 1.0e-5
@@ -798,10 +809,28 @@ end
             @test sd ≈ sqrt(sum(p .* (grid .- μ) .^ 2)) atol = 1.0e-3
             @test isapprox(mode, 1.3; atol = 0.01) && 0.5 < mass < 1 # the sharper, higher mode carries most of the mass
         end
+        # many modes (seven peaks of equal height): ranked by their mass under the population law, the heaviest are kept
+        # until the others hold less than 1 %, beyond the four of a fixed cap; the integral and the left-out share agree
+        # with a fine grid. Without a law, the modes are ranked by the likelihood alone.
+        f7(ω) = logsumexp([-0.5 * ((ω - c) / 0.06)^2 for c in -3.0:1.0:3.0])
+        grid7 = range(-6, 6; length = 400_001)
+        for (mω, sω, nkept) in ((0.0, 1.0, 5), (2.5, 0.6, 3)) # (law (0, 1): ±3 hold 0.9 %; law (2.5, 0.6): 0 holds 0.01 %)
+            ω7, logw7, modes7, others7 = TO.stem_nodes(f7, 5.0; law = (mω, sω))
+            lg = [f7(x) + logpdf(Normal(mω, sω), x) for x in grid7]
+            @test logsumexp(TO.node_logterms(ω7, logw7, f7.(ω7), mω, sω)) ≈ logsumexp(lg) + log(step(grid7)) atol = 0.02
+            @test length(modes7) == nkept && !isempty(others7) # (the peaks far beyond the window of the scan: not even refined)
+            @test issorted([round(abs(md[1] - mω); digits = 1) for md in modes7]) # the heaviest: the nearest to the law
+            pg = exp.(lg .- logsumexp(lg))
+            share = sum(pg[i] for i in eachindex(grid7) if all(md -> abs(grid7[i] - md[1]) > 0.5, modes7))
+            @test TO.left_out_mass(modes7, others7, mω, sω) ≈ share atol = 2.0e-3
+            @test share < 0.01
+        end
+        @test length(TO.stem_nodes(f7, 5.0)[3]) == 7 # flat law: seven modes of equal mass, all kept
+        @test TO.left_out_mass(TO.stem_nodes(f7, 5.0)[3], NTuple{3, Float64}[], 0.0, 1.0) == 0.0
         # per-stem rates at fixed parameters: the best mode of each stem's likelihood finds its twist, and removing it
         # raises the likelihood
         u = prior_mean_parameters(m)
-        nodes = AL._place_nodes(m, u)
+        nodes, _ = AL._place_nodes(m, u[1:AL.nmodel(m)]) # (no law: the likelihood ranks the modes)
         τA = [first(md)[1] for md in nodes.modes]
         @test cor(τA, TWIST.torsion) > 0.95
         @test maximum(abs, τA .- TWIST.torsion) < 1.5 # degrees per position
@@ -812,8 +841,9 @@ end
         tp = TorsionPrior(mt = 0.0, st = 10.0, νt = 4.0, τt = 5.0) # per position
         m = twist_model(; torsion = tp)
         u = prior_mean_parameters(m)[1:AL.nmodel(m)]
-        nodes = AL._place_nodes(m, u)
         v = [u; 3.5; log(2.5)]
+        nodes, _ = AL._place_nodes(m, v)
+        @test_throws DimensionMismatch AL._place_nodes(m, v[1:(end - 1)])
         l0, g, H = AL.twist_vgh(m, nodes, v, 2)
         fv(w) = AL.twist_vgh(m, nodes, w, 0)[1]
         dirs = [normalize(randn(Xoshiro(j), length(v))) for j in 1:2] # two random directions: the gradient as a whole
@@ -824,6 +854,10 @@ end
         @test AL.twist_vgh(m, nodes, v, 1; cache = c) == AL.twist_vgh(m, nodes, v, 1)
         @test AL.twist_vgh(m, nodes, v, 2; cache = c) == (l0, g, H)
         @test AL.twist_vgh(m, nodes, v .+ 0.01, 2; cache = c) == AL.twist_vgh(m, nodes, v .+ 0.01, 2)
+        # the passes over the nodes, threaded by mode, agree with the per-stem integrals
+        ws, pu = AL._workspace(m, Float64), AL.stem_params(m, u)
+        Ls = sum(logsumexp(AL._node_terms(m, pu, v, s, nodes, ws)) for s in eachindex(m.data))
+        @test AL.twist_vgh(m, nodes, v, 0)[1] ≈ AL.model_logprior(m, u) + AL.torsion_hyperprior(m.torsion, v[end - 1], v[end]) + Ls
         # fit: population law and rates recovered
         r = fit_map(m; recenter = 0)
         @test r.converged && r.twist !== nothing && length(r.u) == 9
@@ -857,6 +891,7 @@ end
         @test angle_loglikelihood(r, r.u .+ 0.01) ≈ sum(stem_loglik(r, r.u .+ 0.01, s) for s in eachindex(m.data))
         d = fit_diagnostics(r)
         @test d.hessian_posdef && d.twist_multimodal isa Vector{Int} && isempty(d.twist_at_edge)
+        @test length(r.twist.left_out) == length(m.data) && all(0 .≤ r.twist.left_out .< 0.05) && isempty(d.twist_left_out)
         @test occursin("twist integrated out", sprint(show, MIME"text/plain"(), r))
         # decoding with the twist: the joint MAP recovers the orders and the rates, the posterior agrees with the fit
         dec = decode_orders(r; full = true)

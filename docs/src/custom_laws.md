@@ -77,7 +77,7 @@ real plants (each fit takes a few seconds):
 
 | law (free parameters) | wild type | mutant |
 |---|---|---|
-| default, Gaussian core only (1) | −55.3 | −74.2 |
+| default, Gaussian core only (1) | −55.1 | −74.4 |
 | Student t (2) | +8.8 | +11.0 |
 | default, core and both tails (5) | +12.3 | +53.9 |
 
@@ -110,10 +110,10 @@ Base.rand(rng::AbstractRNG, f::GumbelDelay) = f.β * log(-log(rand(rng)))
 nothing # hide
 ```
 
-**Comparison.** On the same simulated stems it scores ``-51.5`` (wild type) and ``-136.6`` (mutant), far behind the
+**Comparison.** On the same simulated stems it scores ``-53.9`` (wild type) and ``-136.7`` (mutant), far behind the
 default law, as expected since the stems were not drawn from it. The profile again shows the cause: the tail of a
 Gumbel law decays on the same scale ``\beta`` as its core, so a law broad enough for the long overtakings produces too
-many neighbour swaps (``q_1 = 0.115`` against 0.094 in the wild type, ``q_3 = 0.002`` against 0.011). Whether real
+many neighbour swaps (``q_1 = 0.113`` against 0.094 in the wild type, ``q_3 = 0.002`` against 0.011). Whether real
 stems behave like this is a question for the data.
 
 **Closed form.** For this law, the probability of an order has a closed form (a Plackett–Luce law).
