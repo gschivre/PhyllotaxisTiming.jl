@@ -27,10 +27,10 @@ The model can only read them as noise or as permutations.
 **Simulation.** Forty stems with the internodes of measured stems, a twist of 0.9 ± 0.6°/mm and the delay law of the
 running example, fitted once with their lengths and once with `torsion_x = :position`.
 
-**result** — the fit with the lengths decodes 98 % of the organs correctly, the per-organ fit 93 %. The per-organ fit
-also underestimates the precision (a circular sd of 26° instead of 23°) and finds permutations that are not there:
-the fraction overtaken at distance 1 is 0.118 instead of 0.104, at distance 2 0.042 instead of 0.031 (with the
-lengths: 0.109 and 0.034). Two groups measured one with and one without lengths would differ by this much from the
+**result** — the fit with the lengths decodes 97 % of the organs correctly, the per-organ fit 92 %. The per-organ fit
+also underestimates the precision (a circular sd of 28° instead of 24°) and finds permutations that are not there:
+the fraction overtaken at distance 1 is 0.109 instead of 0.087, at distance 2 0.042 instead of 0.027 (with the
+lengths: 0.095 and 0.030). Two groups measured one with and one without lengths would differ by this much from the
 twist alone.
 
 `torsion = nothing` fits no twist at all. Even a stem said to be untwisted drifts, and the drift is then read as
@@ -83,20 +83,20 @@ stems were fitted all together, then each experiment alone:
 
 | gap | all 116 stems | the six experiments | spread between experiments (sd of ``\log\Delta``) | default: mean (sd of ``\log\Delta``) |
 |---|---|---|---|---|
-| ``\Delta_1`` | 1.16 ± 0.03 | 0.94 to 1.29 | 0.09 | 1.2 (0.5) |
-| ``\Delta_2`` | 1.41 ± 0.12 | 1.01 to 2.09 | 0.26 | 1.4 (0.5) |
-| ``\Delta_3`` | 0.52 ± 0.19 | 0.33 to 0.67 | none detected | 0.5 (0.7) |
+| ``\Delta_1`` | 1.16 ± 0.03 | 0.93 to 1.29 | 0.10 | 1.2 (0.5) |
+| ``\Delta_2`` | 1.46 ± 0.12 | 1.01 to 2.09 | 0.26 | 1.4 (0.5) |
+| ``\Delta_3`` | 0.52 ± 0.20 | 0.33 to 0.67 | none detected | 0.5 (0.7) |
 | ``\Delta_4`` | 0.22 ± 0.17 | 0.28 to 1.04 | none detected | 0.5 (0.7) |
 
 *The spread is the standard deviation of ``\log\Delta_d`` between experiments beyond their own standard errors
-(random effects): 0.09 is about 9 % from one experiment to the next, 0.26 about 30 %.*
+(random effects): 0.10 is about 10 % from one experiment to the next, 0.26 about 30 %.*
 
-**result** — ``\Delta_1`` is well determined and varies little between experiments (about 9 %). ``\Delta_2`` varies
+**result** — ``\Delta_1`` is well determined and varies little between experiments (about 10 %). ``\Delta_2`` varies
 more, from about 1 to 2. Both differ more than their standard errors allow (p = 0.01 and 0.02): batches of plants
 differ in how often they swap neighbours, and more in how often they swap sites two apart. ``\Delta_3`` and
-``\Delta_4`` are poorly determined in each experiment; combining the experiments gives 0.48 and 0.49 (the ``\Delta_4``
+``\Delta_4`` are poorly determined in each experiment; combining the experiments gives 0.48 and 0.50 (the ``\Delta_4``
 of all the stems together, 0.22, is below every experiment's, but within its standard error). The overtaking profile
-of the 116 stems is ``q_1, \dots, q_4`` = 0.096, 0.027, 0.013, 0.006: beyond ``d = 2``, each distance is overtaken
+of the 116 stems is ``q_1, \dots, q_4`` = 0.095, 0.026, 0.012, 0.006: beyond ``d = 2``, each distance is overtaken
 about half as often as the one before.
 
 **The default.** The means of ``\Delta_1`` and ``\Delta_2`` are those of all the stems. ``\Delta_3`` and ``\Delta_4``
@@ -105,18 +105,18 @@ widths, a standard deviation of 0.5 and 0.7 on the log scale, are two to five ti
 so a mutant with twice or half the wild-type gaps lies within the 90 % range of the prior.
 
 **How much the prior weighs.** With 116 stems, little. Under a prior that expects long displacements to be far
-rarer (gaps growing to 2 and 3.75 at ``d = 3`` and 4), they give the same ``\Delta_1`` to ``\Delta_3`` and the same
-profile (``q_4`` = 0.0055 instead of 0.0061); only ``\Delta_4`` moves, from 0.22 to 0.79.
+rarer (gaps growing to 2 and 3.75 at ``d = 3`` and 4), they give nearly the same ``\Delta_1`` to ``\Delta_3`` and the same
+profile (``q_4`` = 0.0051 instead of 0.0057); only ``\Delta_4`` moves, from 0.22 to 0.81.
 
 **Simulation.** Stems drawn from the fit of the 116 wild-type stems, with the internodes and organ counts of real
 stems: three sets of 40 stems and six of 11, each fitted under the default and under that prior. The overtaking
 profile decoded from the fits is compared with that of the true orders (totals over the sets).
 
-**result** — with 40 stems, the default recovers ``q_3`` and ``q_4`` at 0.78 and 0.81 of their true values: rare
+**result** — with 40 stems, the default recovers ``q_3`` and ``q_4`` at 0.81 and 0.78 of their true values: rare
 long displacements are hard to decode, whatever the prior. The prior that expects fewer of them loses more, a third
-of ``q_3`` and nearly half of ``q_4`` (0.64 and 0.56). With 11 stems, a set holds only one to three pairs overtaken at
-``d = 4``, and the decoded ``q_3`` and ``q_4`` range from a third to twice their true values. Under both priors they
-also come out about 30 % higher than with 40 stems, so two groups of very different sizes differ at ``d = 3`` and 4
+of ``q_3`` and half of ``q_4`` (0.64 and 0.52). With 11 stems, a set holds only one to three pairs overtaken at
+``d = 4``, and the decoded ``q_3`` and ``q_4`` range from a quarter to one and a half times their true values. Under both
+priors they also come out about 40 % higher than with 40 stems, so two groups of very different sizes differ at ``d = 3`` and 4
 by their sizes alone. Simulating stems at the sizes of the groups calibrates such a comparison.
 
 **Why a prior centred on the wild type?** A prior that expects fewer long displacements looks cautious, but it loses
@@ -185,10 +185,10 @@ true orders of the drawn stems, against the decoded orders of the 116 wild-type 
 errors).*
 
 **Reading the check.** The default priors are wider than the wild type. Their stems have a lower precision (a
-median ``\kappa`` of 4.5, against 6.7 for the wild-type stems), so their divergence angles spread far more around
+median ``\kappa`` of 4.5, against 6.6 for the wild-type stems), so their divergence angles spread far more around
 137.5°, and they range from well ordered to very disordered: ``q_1`` from 0.02 to 0.27 (90 % of the draws). The
 profile is centred on the wild type, as calibrated: the prior median is 0.135, 0.036, 0.014 and 0.005 at ``d = 1`` to
-4, against 0.096, 0.027, 0.013 and 0.006 for the wild-type stems. At ``d = 4`` the prior is the widest, from none to
+4, against 0.095, 0.026, 0.012 and 0.006 for the wild-type stems. At ``d = 4`` the prior is the widest, from none to
 0.04: few stems carry displacements by four, so this is where the prior weighs most on a fit. It is why groups are
 compared on ``d = 1, 2, 3`` (`compare_profiles`).
 

@@ -39,7 +39,9 @@ The cost grows linearly with the number of angles.
 ## Noble angles
 
 The divergences of the phyllotaxis diagram converge to noble numbers, ``(a + b\,\tau^{-1})/(c + d\,\tau^{-1})`` with
-``\lvert ad - bc \rvert = 1`` and ``\tau`` the golden mean [douady1996phyllotaxis](@cite). `noble_angle(a, b, c, d)`
+``\lvert ad - bc \rvert = 1`` and ``\tau`` the golden mean [douady1996phyllotaxis](@cite). Their continued fractions end
+in all 1s, which makes them the hardest numbers to approach by fractions: successive organs never line up, and stay
+evenly spread around the meristem. `noble_angle(a, b, c, d)`
 returns ``2\pi`` times such a number, folded into ``(0, \pi)`` (``\psi`` and ``2\pi - \psi`` give the same spirals,
 turning the other way).
 

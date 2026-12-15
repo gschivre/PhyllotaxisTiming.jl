@@ -218,12 +218,12 @@ among 200 samples. (b) The log-weight ``\log P_f(\sigma) - \log P_A(\sigma)`` of
 ``\sigma_c``, tails at their true values: summed over the 40 stems (black) and for the example stem (orange, right
 axis). Dashed: the true ``\sigma_c``.*
 
-On the example stem (figure 2), the true order carries 90 % of the posterior samples (a). The true delay law finds it
-about six times more probable than the propensity model does (log-weight +1.8), and most alternatives less probable
-(b): ``\Delta\ell_s > 0``. A high weight does not mean a probable order: order 4 has a log-weight as high as the true
-order's, yet ``f`` finds it 16 times *less* probable; ``A`` simply finds it even less probable. With 0.5 % of the
-samples, it adds only 0.03 to the sum, against 5.3 for the true order. Summed over the stems, ``\Delta\ell`` peaks
-close to the true core sd (c).
+On the example stem (figure 2), the true order carries 92 % of the posterior samples (a). The true delay law finds it
+about 2.7 times more probable than the propensity model does (log-weight +1.0), and every alternative less probable
+(b): ``\Delta\ell_s > 0``. A weight is a ratio, not the probability of an order: under ``f`` the alternatives are
+4 700 to 116 000 times *less* probable than the true order, yet their log-weights are only 2.5 to 4.2 below its,
+because ``A`` finds them improbable too. With 8 % of the samples, they add 0.01 to the sum, against 2.46 for the true
+order. Summed over the stems, ``\Delta\ell`` peaks close to the true core sd (c).
 
 **When can the average be trusted?** When the weights ``r_j = P_f(\sigma_j)/P_A(\sigma_j)`` are of similar size. The
 *effective sample size* over the ``N`` draws, ``(\sum r)^2 / \sum r^2``, measures this: ``N`` when all weights are
