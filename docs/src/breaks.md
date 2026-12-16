@@ -23,6 +23,13 @@ circle like the offset of a stem. In addition, what breaks (`kind`) changes at e
 - `:phase`: nothing else, the pattern only jumps (see [Missed organs](#Missed-organs));
 - a tuple of these, which change together.
 
+By default, what breaks always changes at a break: an `:orientation` break reverses the spiral. A stem whose
+pattern only jumps (a missed organ, a disordered stretch) can then be fitted only with pairs of changes, for example
+a short reversed part. With `redraw = true`, the value of each new part (orientation, angle) is drawn afresh from the
+prior and may be the same as before, so a break is either a jump of the phase only or a change of spiral. `p_part`
+then tells the organs that lie on another spiral apart from those that are only displaced. The break rate then
+counts both kinds of break.
+
 **Why a new phase?** A perturbation strong enough to change the spiral also displaces it. And a reversed spiral cannot
 simply continue from the last site: a spiral that reverses after site ``\tau - 1`` would put site ``\tau`` on
 site ``\tau - 2``, site ``\tau + 1`` on site ``\tau - 3``, and so on, retracing the old sites. A uniform phase also keeps

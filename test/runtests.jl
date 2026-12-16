@@ -152,7 +152,7 @@ twist_model(; torsion = nothing) = PhyllotaxisModel(TWIST.angles, PhyllotaxisPri
 # spiral_breaks' log Z(j) by brute force on a short stem (no twist): every segmentation, every sequence of part values,
 # each part by a direct permanent at each phase and κ node (its sites at ϕ + o (i − 1) ψ in the stem's indices)
 
-function brute_breaks(fit, s, kd)
+function brute_breaks(fit, s, kd; redraw = false)
     m = fit.model
     p = PhyllotaxisTiming.stem_params(m, fit.u)
     g = m.grid
@@ -197,12 +197,12 @@ function brute_breaks(fit, s, kd)
                 (:precision in kd ? 0.0 : g.κ_logweights[qs])
             # type sequences
             tseqs = length(types) == 1 ? [fill(types[1], length(parts))] :
-                [collect(t) for t in Iterators.product(ntuple(_ -> types, length(parts))...) if all(t[i] != t[i + 1] for i in 1:(length(t) - 1))]
+                [collect(t) for t in Iterators.product(ntuple(_ -> types, length(parts))...) if redraw || all(t[i] != t[i + 1] for i in 1:(length(t) - 1))]
             for ts in tseqs
                 v = lw
                 for (ip, (a, b)) in enumerate(parts)
                     t = ts[ip]
-                    v += ip == 1 ? lpt(t) : (length(types) == 1 ? 0.0 : lpt(t) - log1mexp(lpt(ts[ip - 1])))
+                    v += ip == 1 || redraw ? lpt(t) : (length(types) == 1 ? 0.0 : lpt(t) - log1mexp(lpt(ts[ip - 1])))
                     o = :orientation in kd ? t[1] : os
                     j = :angle in kd ? t[2] : js
                     v += get!(memo, (a, b, o, j, iϕ, qs)) do
@@ -746,6 +746,12 @@ end
             @test sb.stems[2].logZ[1] ≈ stem_loglik(fs)[2] # no break: the stem's likelihood
             @test all(x -> sum(x.p_breaks) ≈ 1 && x.p_cut[1] == 0 && all(0 .≤ x.p_cut .≤ 1 + 1.0e-12), sb.stems)
             @test isconcretetype(typeof(sb)) && isconcretetype(eltype(sb.part_values)) # no Any fields
+        end
+        # redraw: the value of a new part may stay (a jump of the phase only)
+        for kd in ((:orientation,), (:orientation, :angle))
+            sb = spiral_breaks(fs; kind = kd, break_rate = 0.05, redraw = true)
+            @test sb.stems[1].logZ ≈ brute_breaks(fs, 1, kd; redraw = true) atol = 1.0e-9
+            @test all(x -> all(sum(x.p_part; dims = 2) .≈ 1), sb.stems)
         end
         for br in (0.05, Beta(1.0, 99.0)) # the stems: concrete for a fixed and for a Beta break rate
             @test isconcretetype(eltype(spiral_breaks(fs; break_rate = br).stems))

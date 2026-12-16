@@ -39,7 +39,7 @@ function _break_kind(k::Tuple)
 end
 
 """
-    spiral_breaks(fit; kind = :orientation, break_rate = Beta(1, 99), min_length = 1)
+    spiral_breaks(fit; kind = :orientation, break_rate = Beta(1, 99), min_length = 1, redraw = false)
 
 Breaks of the spiral along each stem of a fit (`SpiralBreaks`): the posterior number of breaks of each stem, where they
 are, the log Bayes factor of a break, and the posterior of the break rate across the stems.
@@ -50,14 +50,20 @@ are, the log Bayes factor of a break, and the posterior of the break rate across
 - `break_rate`: the prior probability π_b that a gap between two organs is a break: a number, or a `Beta` prior shared
   by all the stems (the default, mean 1 %), integrated out.
 - `min_length`: the fewest organs in a part.
+- `redraw`: with `false` (the default), what breaks always changes at a break (a reversal turns the spiral the other
+  way). With `true`, the value of each new part (orientation, angle) is drawn afresh from the prior and may equal the
+  previous one, so a break may also be a jump of the phase only; `p_part` then tells the changes of spiral from the
+  jumps.
 
 The population parameters stay at the fit, the parts of a stem share its twist rate, and the order law restarts at
 each break. Cost: about n/2 stem likelihoods per stem of n organs.
 """
-function spiral_breaks(fit::PhyllotaxisFit; kind = :orientation, break_rate = Beta(1.0, 99.0), min_length::Int = 1)
+function spiral_breaks(
+        fit::PhyllotaxisFit; kind = :orientation, break_rate = Beta(1.0, 99.0), min_length::Int = 1, redraw::Bool = false
+    )
     if kind === :each
         kinds = (:phase, :orientation, (length(fit.model.grid.angles) > 1 ? (:angle,) : ())..., :precision)
-        return NamedTuple{kinds}(Tuple(spiral_breaks(fit; kind = k, break_rate, min_length) for k in kinds))
+        return NamedTuple{kinds}(Tuple(spiral_breaks(fit; kind = k, break_rate, min_length, redraw) for k in kinds))
     end
     kd = _break_kind(kind)
     m = fit.model
@@ -68,10 +74,10 @@ function spiral_breaks(fit::PhyllotaxisFit; kind = :orientation, break_rate = Be
     u = fit.u
     p = stem_params(m, map(Float64, u))
     # pass 1: the part tables of every stem give log Z(j); the break rate's posterior follows
-    Z = _breaks_pass(m, p, u, nodes, kd, min_length, nothing)
+    Z = _breaks_pass(m, p, u, nodes, kd, min_length, nothing, redraw)
     rate, πnodes, πw = _break_rate_posterior(break_rate, Z, length.(m.data))
     # pass 2: the posteriors of the cuts and of the parts, at the rate's nodes
-    post = _breaks_pass(m, p, u, nodes, kd, min_length, (πnodes, πw))
+    post = _breaks_pass(m, p, u, nodes, kd, min_length, (πnodes, πw), redraw)
     stems = map(eachindex(Z)) do s
         n = length(m.data[s])
         lz = Z[s]
@@ -131,7 +137,7 @@ end
 
 # One task per (stem, twist node), longest stems first: the number of twist nodes varies a lot between stems. Pass 1
 # (rates = nothing): log Z(j) of each stem; pass 2: the posteriors of the cuts and of the parts.
-function _breaks_pass(m, p, u, nodes, kd, min_length, rates)
+function _breaks_pass(m, p, u, nodes, kd, min_length, rates, redraw::Bool = false)
     S = length(m.data)
     rules = [_twist_rule(m, u, s, nodes) for s in 1:S]
     items = [(s, j) for s in 1:S for j in eachindex(rules[s][1])]
@@ -142,7 +148,7 @@ function _breaks_pass(m, p, u, nodes, kd, min_length, rates)
     @sync for (s, j) in items
         Threads.@spawn begin
             v = _with_workspace(pool, m, s) do _, fws
-                _node_breaks(m, p, s, rules[s][1][j], rules[s][2][j], kd, min_length, fws, rates)
+                _node_breaks(m, p, s, rules[s][1][j], rules[s][2][j], kd, min_length, fws, rates, redraw)
             end
             lock(() -> (out[(s, j)] = v), lk)
         end
@@ -172,7 +178,7 @@ end
 
 # stem s at the twist rate ω (log weight lpω): one result per outer value (pass 1: log Z(j); pass 2: evidence and
 # posteriors at each rate node)
-function _node_breaks(m, p, s::Int, ω, lpω, kd, min_length, fws::StemWorkspace, rates)
+function _node_breaks(m, p, s::Int, ω, lpω, kd, min_length, fws::StemWorkspace, rates, redraw::Bool = false)
     grid = m.grid
     (; k, ngrid_ϕ, ngrid_κ, κ_nodes, κ_logweights, angles) = grid
     n = length(m.data[s])
@@ -187,10 +193,16 @@ function _node_breaks(m, p, s::Int, ω, lpω, kd, min_length, fws::StemWorkspace
     for io in 1:os_t, j in 1:js_t
         logp_t[tidx(io, j)] = (:orientation in kd ? -log(2) : 0.0) + (:angle in kd ? lps[j] : 0.0)
     end
+    # the value of the part after a break: another value, in proportion to the prior; with `redraw`, any value, from
+    # the prior (the same one again: a jump of the phase only)
     logtrans = fill(-Inf, T, T)
     for a in 1:T, b in 1:T
         T == 1 && (logtrans[a, b] = 0.0; continue)
-        a != b && (logtrans[a, b] = logp_t[b] - log1mexp(logp_t[a]))
+        if redraw
+            logtrans[a, b] = logp_t[b]
+        elseif a != b
+            logtrans[a, b] = logp_t[b] - log1mexp(logp_t[a])
+        end
     end
     nouter_o = (:orientation in kd ? 1 : 2)
     nouter_j = (:angle in kd ? 1 : L)
